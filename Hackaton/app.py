@@ -32,6 +32,7 @@ CYAN = "#00ffff"
 CYAN2 = "#4dd0e1"
 AMBER = "#ffb020"
 RED = "#ff3355"
+GLOBE_HEIGHT = 720
 
 # ---------------------------------------------------------------------------
 # CSS — reproduction exacte HUD référence
@@ -93,9 +94,21 @@ section[data-testid="stMain"] > div {{ gap:0; }}
 /* Corps 3 colonnes */
 .hud-body {{
     display:grid;
-    grid-template-columns: 220px 1fr 220px;
-    min-height: 540px;
+    grid-template-columns: 180px 1fr 180px;
+    min-height: {GLOBE_HEIGHT}px;
     border-bottom: 1px solid rgba(0,255,255,0.15);
+}}
+.globe-zone {{
+    margin: -0.3rem -0.5rem 0;
+    padding: 0;
+}}
+.globe-zone [data-testid="stVerticalBlock"] {{
+    gap: 0.2rem;
+}}
+.globe-zone iframe {{
+    border: none !important;
+    border-radius: 4px;
+    box-shadow: 0 0 60px rgba(0,180,255,0.12), inset 0 0 40px rgba(0,60,120,0.2);
 }}
 .hud-col {{
     border-right: 1px solid rgba(0,255,255,0.12);
@@ -679,22 +692,25 @@ def _render_scan_results(scan_data: list[tuple], threshold: float):
         (f"{max_score:.0%}", "MAX SCORE", RED if max_score >= 0.65 else AMBER, "0.3s"),
         (str(n_countries), "COUNTRIES", CYAN2, "0.4s"),
     ]
-    kpi_html = "".join(f"""
-        <div class="kpi-box" style="--kc:{c};animation-delay:{d}">
-            <div class="kpi-val">{v}</div>
-            <div class="kpi-lbl">{l}</div>
-        </div>
-    """ for v, l, c, d in kpis)
+    st.markdown(
+        f'<div class="results-header">'
+        f'<span>◈ RAPPORT D\'ANALYSE — SCAN COMPLET</span>'
+        f'<span style="font-size:0.55rem;color:rgba(0,255,255,0.4);">'
+        f'{total} SIGNATURES · {n_thr} MENACES DÉTECTÉES'
+        f'</span></div>',
+        unsafe_allow_html=True,
+    )
 
-    st.markdown(f"""
-    <div class="results-header">
-        <span>◈ RAPPORT D'ANALYSE — SCAN COMPLET</span>
-        <span style="font-size:0.55rem;color:rgba(0,255,255,0.4);">
-            {total} SIGNATURES · {n_thr} MENACES DÉTECTÉES
-        </span>
-    </div>
-    <div class="kpi-strip">{kpi_html}</div>
-    """, unsafe_allow_html=True)
+    kpi_cols = st.columns(len(kpis))
+    for col, (v, l, c, d) in zip(kpi_cols, kpis):
+        with col:
+            st.markdown(
+                f'<div class="kpi-box" style="--kc:{c};animation-delay:{d}">'
+                f'<div class="kpi-val">{v}</div>'
+                f'<div class="kpi-lbl">{l}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
 
     # Menaces en priorité
     if threats:
@@ -1102,7 +1118,7 @@ def render_interface():
     """, unsafe_allow_html=True)
 
     # ── CORPS ─────────────────────────────────────────────────────────────
-    col_l, col_g, col_r = st.columns([1.05, 2.5, 1.05])
+    col_l, col_g, col_r = st.columns([0.55, 6.2, 0.55])
     with col_l:
         # Section : Network Traffic
         st.markdown(
@@ -1124,13 +1140,8 @@ def render_interface():
         )
         render_continental_radars(transactions)
     with col_g:
-        st.markdown(
-            '<div style="font-family:Orbitron;font-size:0.5rem;letter-spacing:2px;'
-            'color:rgba(0,255,255,0.45);margin-bottom:0.2rem;text-align:center;">'
-            'GLOBAL TRANSACTION MAP · PLASMOSPHERE 3D · DRAG TO ROTATE</div>',
-            unsafe_allow_html=True,
-        )
-        render_plasma_globe(transactions, results, threshold, highlight_idx=sel_idx, height=500)
+        st.markdown('<div class="globe-zone">', unsafe_allow_html=True)
+        render_plasma_globe(transactions, results, threshold, highlight_idx=sel_idx, height=GLOBE_HEIGHT)
         scan_col1, scan_col2 = st.columns([1, 3])
         with scan_col1:
             launch = st.button("▶ SCAN")
@@ -1148,7 +1159,7 @@ def render_interface():
             for i, (tx, res) in enumerate(zip(transactions, results)):
                 with globe_ph:
                     render_plasma_globe(transactions, results, threshold,
-                                        highlight_idx=i, height=500)
+                                        highlight_idx=i, height=GLOBE_HEIGHT)
                 prog.progress(
                     (i + 1) / len(transactions),
                     text=f"SCANNING {i+1}/{len(transactions)} — {tx.get('transaction_id','')} · {score_label(res['fraud_score'])}",
@@ -1161,6 +1172,7 @@ def render_interface():
             st.session_state["scan_done"] = True
             st.session_state["sel_idx"] = top_threat_idx
             st.rerun()
+        st.markdown('</div>', unsafe_allow_html=True)
     with col_r:
         tx_ids = [t.get("transaction_id", f"T{i}") for i, t in enumerate(transactions)]
         picked = st.selectbox("LOCK TARGET", range(len(tx_ids)),

@@ -7,7 +7,7 @@ def build_plasma_globe_html(
     points: list[dict],
     arcs: list[dict],
     highlight_id: str | None = None,
-    height: int = 520,
+    height: int = 720,
 ) -> str:
     """Génère le composant HTML Three.js (globe rotatable + plasmosphère)."""
     payload = json.dumps({
@@ -21,24 +21,34 @@ def build_plasma_globe_html(
 <meta charset="utf-8"/>
 <style>
   * {{ margin:0; padding:0; box-sizing:border-box; }}
-  body {{ background:#000810; overflow:hidden; }}
+  body {{
+    background:
+      radial-gradient(ellipse 80% 60% at 50% 55%, rgba(0,80,140,0.18) 0%, transparent 65%),
+      radial-gradient(ellipse 50% 30% at 50% 88%, rgba(0,200,255,0.12) 0%, transparent 70%),
+      #050a18;
+    overflow:hidden;
+  }}
   #wrap {{ position:relative; width:100%; height:{height}px; }}
   canvas {{ display:block; width:100% !important; height:100% !important; }}
   #hud-overlay {{
     position:absolute; inset:0; pointer-events:none;
     background:
-      repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,255,255,0.012) 3px, rgba(0,255,255,0.012) 4px),
-      radial-gradient(ellipse at center, transparent 40%, rgba(0,20,40,0.5) 100%);
-    border: 1px solid rgba(0,255,255,0.15);
+      repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,255,255,0.008) 3px, rgba(0,255,255,0.008) 4px),
+      radial-gradient(ellipse 70% 55% at 50% 48%, transparent 30%, rgba(0,20,40,0.35) 100%);
+  }}
+  #globe-title {{
+    position:absolute; top:10px; left:50%; transform:translateX(-50%);
+    font:10px 'Courier New',monospace; color:rgba(0,255,255,0.5);
+    letter-spacing:3px; white-space:nowrap; pointer-events:none;
   }}
   #coords {{
     position:absolute; bottom:8px; left:10px;
-    font:10px 'Courier New',monospace; color:rgba(0,255,255,0.45);
+    font:10px 'Courier New',monospace; color:rgba(0,255,255,0.4);
     letter-spacing:1px;
   }}
   #plasma-label {{
-    position:absolute; top:8px; right:10px;
-    font:9px 'Courier New',monospace; color:rgba(0,255,255,0.6);
+    position:absolute; top:10px; right:12px;
+    font:9px 'Courier New',monospace; color:rgba(0,255,255,0.55);
     letter-spacing:2px; animation: flicker 3s infinite;
   }}
   @keyframes flicker {{
@@ -48,8 +58,9 @@ def build_plasma_globe_html(
 </head><body>
 <div id="wrap">
   <div id="hud-overlay"></div>
+  <div id="globe-title">GLOBAL TRANSACTION MAP · PLASMOSPHERE 3D</div>
   <div id="plasma-label">◈ PLASMOSPHERE ACTIVE</div>
-  <div id="coords">DRAG=ROTATE · SCROLL=ZOOM · PLASMA FIELD DYNAMIC</div>
+  <div id="coords">DRAG=ROTATE · SCROLL=ZOOM</div>
 </div>
 <script type="importmap">
 {{"imports":{{
@@ -71,14 +82,15 @@ renderer.setSize(wrap.clientWidth, H);
 wrap.insertBefore(renderer.domElement, wrap.firstChild);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, wrap.clientWidth / H, 0.1, 100);
-camera.position.set(0, 0.3, 2.8);
+const camera = new THREE.PerspectiveCamera(48, wrap.clientWidth / H, 0.1, 100);
+camera.position.set(0, 0.08, 2.15);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.minDistance = 1.6;
-controls.maxDistance = 5.5;
+controls.minDistance = 1.45;
+controls.maxDistance = 4.8;
+controls.target.set(0, -0.05, 0);
 controls.autoRotate = true;
 controls.autoRotateSpeed = 0.35;
 
@@ -151,6 +163,28 @@ const earthMat = new THREE.MeshPhongMaterial({{
 }});
 const earth = new THREE.Mesh(earthGeo, earthMat);
 scene.add(earth);
+
+// Socle holographique (référence TOOLNOVA)
+function makePlatform(innerR, outerR, opacity, color) {{
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(innerR, outerR, 80),
+    new THREE.MeshBasicMaterial({{
+      color, transparent: true, opacity, side: THREE.DoubleSide,
+    }})
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = -1.02;
+  return ring;
+}}
+scene.add(makePlatform(0.95, 1.35, 0.18, 0x00ffff));
+scene.add(makePlatform(1.35, 1.55, 0.08, 0x0088ff));
+const baseGlow = new THREE.Mesh(
+  new THREE.CircleGeometry(1.6, 64),
+  new THREE.MeshBasicMaterial({{ color: 0x00ccff, transparent: true, opacity: 0.04, side: THREE.DoubleSide }})
+);
+baseGlow.rotation.x = -Math.PI / 2;
+baseGlow.position.y = -1.03;
+scene.add(baseGlow);
 
 // Wireframe grid
 const wireGeo = new THREE.SphereGeometry(1.005, 36, 18);
