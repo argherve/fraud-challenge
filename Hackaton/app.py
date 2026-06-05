@@ -1,341 +1,547 @@
 """
-app.py — Interface Streamlit pour la Détection de Fraude Financière
+app.py — GLOBAL TRACK SYS · HUD fidèle référence + Plasmosphère 3D
 LBS Hackathon IT 2026 — INTELO2026
 """
 
 import io
 import json
+import math
 import os
+import random
 import sys
+import time
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+import streamlit.components.v1 as components
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fraud_detection import detect_fraud, load_transactions
+from fraud_detection import COUNTRY_COORDS, detect_fraud, load_transactions
+from globe_renderer import build_plasma_globe_html
 
-# ---------------------------------------------------------------------------
-# Configuration de la page
-# ---------------------------------------------------------------------------
 st.set_page_config(
-    page_title="FraudShield AI — Détection de Fraude",
-    page_icon="🛡️",
+    page_title="GLOBAL TRACK SYS",
+    page_icon="🌐",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
+CYAN = "#00ffff"
+CYAN2 = "#4dd0e1"
+AMBER = "#ffb020"
+RED = "#ff3355"
+
 # ---------------------------------------------------------------------------
-# CSS personnalisé — design premium dark
+# CSS — reproduction exacte HUD référence
 # ---------------------------------------------------------------------------
-st.markdown("""
+st.markdown(f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&display=swap');
 
-/* Reset & base */
-html, body, [class*="css"] {
-    font-family: 'Inter', sans-serif;
-}
+/* Masquer chrome Streamlit */
+[data-testid="stSidebar"] {{ display:none; }}
+[data-testid="collapsedControl"] {{ display:none; }}
+header[data-testid="stHeader"] {{ background:transparent; }}
+.stApp {{
+    background: #000810;
+    color: {CYAN2};
+    font-family: 'Share Tech Mono', monospace;
+}}
+.block-container {{ padding: 0.4rem 0.8rem 0.6rem; max-width:100%; }}
+section[data-testid="stMain"] > div {{ gap:0; }}
 
-/* Fond principal */
-.stApp {
-    background: linear-gradient(135deg, #0a0e1a 0%, #0f172a 40%, #0a0e1a 100%);
-    color: #e2e8f0;
-}
+/* ── Grille principale HUD ── */
+.hud-root {{
+    border: 1px solid rgba(0,255,255,0.22);
+    background: #000810;
+    box-shadow: 0 0 40px rgba(0,255,255,0.04), inset 0 0 60px rgba(0,40,80,0.15);
+}}
 
-/* Sidebar */
-[data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
-    border-right: 1px solid rgba(99,102,241,0.2);
-}
+/* Header */
+.hud-top {{
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 0.45rem 0.9rem;
+    border-bottom: 1px solid rgba(0,255,255,0.2);
+    background: linear-gradient(90deg, rgba(0,255,255,0.04), rgba(0,80,120,0.06), rgba(0,255,255,0.04));
+}}
+.hud-logo {{
+    font-family:'Orbitron',sans-serif; font-size:1.05rem; font-weight:900;
+    letter-spacing:5px; color:{CYAN};
+    text-shadow: 0 0 12px rgba(0,255,255,0.6);
+}}
+.hud-clocks {{
+    display:flex; gap:1.1rem; font-size:0.58rem; letter-spacing:1px;
+    color:rgba(0,255,255,0.55);
+}}
+.hud-clocks span {{ color:{CYAN}; }}
+.hud-status {{
+    display:flex; gap:0.5rem; align-items:center; font-size:0.55rem; letter-spacing:2px;
+}}
+.pill {{
+    padding:0.15rem 0.45rem; border:1px solid rgba(0,255,255,0.3);
+    color:rgba(0,255,255,0.6); background:rgba(0,255,255,0.03);
+}}
+.pill.on {{
+    color:{CYAN}; border-color:{CYAN};
+    box-shadow:0 0 8px rgba(0,255,255,0.3);
+    animation: blink 2s infinite;
+}}
+@keyframes blink {{ 50% {{ opacity:0.5; }} }}
 
-/* Header héro */
-.hero-header {
-    background: linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #1e1b4b 100%);
-    border: 1px solid rgba(99,102,241,0.3);
-    border-radius: 16px;
-    padding: 2rem 2.5rem;
-    margin-bottom: 2rem;
-    box-shadow: 0 0 40px rgba(99,102,241,0.15), inset 0 1px 0 rgba(255,255,255,0.05);
-    position: relative;
+/* Corps 3 colonnes */
+.hud-body {{
+    display:grid;
+    grid-template-columns: 220px 1fr 220px;
+    min-height: 540px;
+    border-bottom: 1px solid rgba(0,255,255,0.15);
+}}
+.hud-col {{
+    border-right: 1px solid rgba(0,255,255,0.12);
+    padding: 0.5rem 0.55rem;
     overflow: hidden;
-}
-.hero-header::before {
-    content: '';
-    position: absolute;
-    top: -50%;
-    right: -10%;
-    width: 300px;
-    height: 300px;
-    background: radial-gradient(circle, rgba(99,102,241,0.15) 0%, transparent 70%);
-    pointer-events: none;
-}
-.hero-title {
-    font-size: 2.4rem;
-    font-weight: 800;
-    background: linear-gradient(135deg, #a5b4fc, #818cf8, #6366f1);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    margin: 0 0 0.3rem 0;
-    letter-spacing: -0.5px;
-}
-.hero-subtitle {
-    font-size: 1rem;
-    color: #94a3b8;
-    margin: 0;
-    font-weight: 400;
-}
+}}
+.hud-col:last-child {{ border-right:none; }}
+.hud-col-center {{
+    border-right: 1px solid rgba(0,255,255,0.12);
+    padding: 0;
+    position: relative;
+    background: radial-gradient(ellipse at center, rgba(0,60,100,0.12) 0%, transparent 70%);
+}}
 
-/* Cartes métriques */
-.metric-card {
-    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-    border: 1px solid rgba(99,102,241,0.2);
-    border-radius: 12px;
-    padding: 1.2rem 1.5rem;
-    text-align: center;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
-    transition: transform 0.2s, box-shadow 0.2s;
-}
-.metric-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 30px rgba(0,0,0,0.4);
-}
-.metric-value {
-    font-size: 2.2rem;
-    font-weight: 700;
-    margin: 0.2rem 0;
-    line-height: 1;
-}
-.metric-label {
-    font-size: 0.8rem;
-    color: #64748b;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
-}
-.metric-safe   { color: #10b981; }
-.metric-warn   { color: #f59e0b; }
-.metric-danger { color: #ef4444; }
-.metric-info   { color: #6366f1; }
+/* Panneaux */
+.pnl-title {{
+    font-family:'Orbitron',sans-serif; font-size:0.55rem;
+    letter-spacing:2.5px; color:{CYAN}; text-transform:uppercase;
+    border-bottom:1px solid rgba(0,255,255,0.18);
+    padding-bottom:0.25rem; margin-bottom:0.4rem;
+}}
 
-/* Badge de score */
-.score-badge {
-    display: inline-block;
-    padding: 0.2rem 0.7rem;
-    border-radius: 999px;
-    font-size: 0.8rem;
-    font-weight: 600;
-    letter-spacing: 0.3px;
-}
-.score-safe   { background: rgba(16,185,129,0.15); color: #10b981; border: 1px solid rgba(16,185,129,0.3); }
-.score-medium { background: rgba(245,158,11,0.15);  color: #f59e0b; border: 1px solid rgba(245,158,11,0.3); }
-.score-high   { background: rgba(239,68,68,0.15);   color: #ef4444; border: 1px solid rgba(239,68,68,0.3); }
+/* Network traffic bars */
+.traffic-bars {{ display:flex; gap:3px; align-items:flex-end; height:70px; margin-bottom:0.4rem; }}
+.tbar {{
+    flex:1; background:linear-gradient(180deg, {CYAN}, rgba(0,255,255,0.1));
+    animation: barPulse 2s ease-in-out infinite;
+    min-height:4px;
+}}
+@keyframes barPulse {{
+    0%,100% {{ opacity:0.6; }} 50% {{ opacity:1; }}
+}}
 
-/* Section titre */
-.section-title {
-    font-size: 1.1rem;
-    font-weight: 700;
-    color: #a5b4fc;
-    border-left: 3px solid #6366f1;
-    padding-left: 0.8rem;
-    margin: 1.5rem 0 1rem 0;
-    letter-spacing: 0.2px;
-}
+/* Bitstream */
+.bitstream {{
+    font-size:0.52rem; color:rgba(0,255,255,0.3); line-height:1.5;
+    height:48px; overflow:hidden; position:relative;
+}}
+.bitstream-inner {{
+    animation: scrollUp 8s linear infinite;
+}}
+@keyframes scrollUp {{ to {{ transform:translateY(-50%); }} }}
 
-/* Alerte fraude */
-.fraud-alert {
-    background: linear-gradient(135deg, rgba(239,68,68,0.1), rgba(239,68,68,0.05));
-    border: 1px solid rgba(239,68,68,0.3);
-    border-left: 4px solid #ef4444;
-    border-radius: 8px;
-    padding: 1rem 1.2rem;
-    margin: 0.5rem 0;
-}
-.fraud-alert-title {
-    color: #ef4444;
-    font-weight: 700;
-    font-size: 0.9rem;
-}
-.fraud-alert-reason {
-    color: #cbd5e1;
-    font-size: 0.85rem;
-    margin-top: 0.3rem;
-}
+/* Radar router table */
+.radar-table {{ width:100%; font-size:0.52rem; border-collapse:collapse; }}
+.radar-table th {{
+    color:rgba(0,255,255,0.45); text-align:left; padding:0.15rem 0.2rem;
+    border-bottom:1px solid rgba(0,255,255,0.15); letter-spacing:1px;
+}}
+.radar-table td {{
+    padding:0.12rem 0.2rem; color:rgba(77,208,225,0.7);
+    border-bottom:1px solid rgba(0,255,255,0.05);
+}}
 
-/* Transaction normale */
-.normal-tx {
-    background: rgba(16,185,129,0.05);
-    border: 1px solid rgba(16,185,129,0.2);
-    border-left: 4px solid #10b981;
-    border-radius: 8px;
-    padding: 0.8rem 1.2rem;
-    margin: 0.3rem 0;
-}
+/* Continental radars — 6 comme l'image */
+.continental {{
+    display:grid; grid-template-columns:repeat(3,1fr); gap:0.35rem; margin-top:0.4rem;
+}}
+.cont-radar {{
+    text-align:center;
+}}
+.cr-circle {{
+    width:52px; height:52px; border-radius:50%; margin:0 auto;
+    border:1px solid rgba(0,255,255,0.3);
+    background:
+        radial-gradient(circle, transparent 30%, rgba(0,255,255,0.04) 31%, transparent 32%),
+        radial-gradient(circle, transparent 60%, rgba(0,255,255,0.06) 61%, transparent 62%),
+        #000810;
+    position:relative; overflow:hidden;
+}}
+.cr-sweep {{
+    position:absolute; top:50%; left:50%; width:50%; height:1px;
+    background:linear-gradient(90deg,{CYAN},transparent);
+    transform-origin:left center;
+    animation:spin 2s linear infinite;
+}}
+@keyframes spin {{ to {{ transform:rotate(360deg); }} }}
+.cr-label {{ font-size:0.45rem; color:rgba(0,255,255,0.4); margin-top:0.15rem; letter-spacing:0.5px; }}
 
-/* Bouton upload */
-[data-testid="stFileUploader"] {
-    background: rgba(99,102,241,0.05);
-    border: 2px dashed rgba(99,102,241,0.3);
-    border-radius: 12px;
-    padding: 1rem;
-}
+/* Target panels droite */
+.target-box {{
+    background:rgba(0,20,40,0.6); border:1px solid rgba(0,255,255,0.15);
+    padding:0.45rem 0.55rem; margin-bottom:0.4rem; font-size:0.58rem; line-height:1.7;
+}}
+.target-box .lbl {{ color:rgba(0,255,255,0.4); letter-spacing:1px; }}
+.target-box .val {{ color:{CYAN}; }}
 
-/* Divider stylé */
-.styled-hr {
-    border: none;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(99,102,241,0.3), transparent);
-    margin: 1.5rem 0;
-}
+/* Bottom bar */
+.hud-bottom {{
+    display:grid; grid-template-columns: 1.4fr 1fr 180px;
+    padding: 0.45rem 0.55rem; gap: 0.5rem;
+    border-top: 1px solid rgba(0,255,255,0.12);
+}}
+.bottom-panel {{
+    border: 1px solid rgba(0,255,255,0.12);
+    padding: 0.4rem 0.55rem;
+    background: rgba(0,15,30,0.5);
+}}
+.flight-bar {{
+    height:4px; background:rgba(0,255,255,0.1); border-radius:2px; margin:0.35rem 0;
+    overflow:hidden;
+}}
+.flight-fill {{
+    height:100%; background:linear-gradient(90deg,{CYAN},{CYAN2});
+    box-shadow:0 0 6px rgba(0,255,255,0.5);
+    animation: flightMove 3s ease-in-out infinite;
+}}
+@keyframes flightMove {{
+    0% {{ width:20%; }} 50% {{ width:75%; }} 100% {{ width:20%; }}
+}}
 
-/* Pill raison */
-.reason-pill {
-    display: inline-block;
-    background: rgba(99,102,241,0.12);
-    border: 1px solid rgba(99,102,241,0.25);
-    border-radius: 6px;
-    padding: 0.15rem 0.5rem;
-    font-size: 0.75rem;
-    color: #a5b4fc;
-    margin: 0.1rem 0.15rem;
-}
-.reason-pill-red {
-    background: rgba(239,68,68,0.12);
-    border-color: rgba(239,68,68,0.25);
-    color: #fca5a5;
-}
-.reason-pill-orange {
-    background: rgba(245,158,11,0.12);
-    border-color: rgba(245,158,11,0.25);
-    color: #fcd34d;
-}
+/* Signal waveform */
+.waveform {{
+    display:flex; align-items:center; gap:2px; height:40px;
+}}
+.wbar {{
+    flex:1; background:{CYAN}; opacity:0.5;
+    animation: wave 1.2s ease-in-out infinite;
+}}
+@keyframes wave {{
+    0%,100% {{ height:20%; opacity:0.3; }}
+    50% {{ height:100%; opacity:0.9; }}
+}}
 
-/* Scrollbar */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: #0f172a; }
-::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+/* Satellite wireframe SVG */
+.sat-svg {{ width:100%; height:80px; }}
 
-/* Tabs */
-[data-baseweb="tab"] {
-    color: #64748b !important;
-    font-weight: 500;
-}
-[aria-selected="true"] {
-    color: #818cf8 !important;
-    border-bottom-color: #818cf8 !important;
-}
+/* Controls discrets */
+.ctrl-bar {{
+    display:flex; gap:0.5rem; align-items:center;
+    padding:0.3rem 0.55rem;
+    border-bottom:1px solid rgba(0,255,255,0.08);
+    font-size:0.58rem;
+}}
+.stButton > button {{
+    font-family:'Orbitron',sans-serif !important; font-size:0.55rem !important;
+    letter-spacing:1px; padding:0.2rem 0.6rem !important;
+    background:rgba(0,255,255,0.06) !important;
+    border:1px solid rgba(0,255,255,0.35) !important;
+    color:{CYAN} !important;
+}}
+[data-testid="stPlotlyChart"] {{ background:transparent !important; }}
+
+::-webkit-scrollbar {{ width:3px; }}
+::-webkit-scrollbar-thumb {{ background:rgba(0,255,255,0.25); }}
 </style>
 """, unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
-# Utilitaires de rendu
+# Utilitaires
 # ---------------------------------------------------------------------------
+
+def hex_to_rgba(hex_color: str, alpha: float) -> str:
+    h = hex_color.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return f"rgba({r},{g},{b},{alpha})"
+
 
 def score_color(score: float) -> str:
     if score < 0.35:
-        return "#10b981"
-    elif score < 0.65:
-        return "#f59e0b"
-    else:
-        return "#ef4444"
-
-
-def score_class(score: float) -> str:
-    if score < 0.35:
-        return "score-safe"
-    elif score < 0.65:
-        return "score-medium"
-    else:
-        return "score-high"
+        return CYAN2
+    if score < 0.65:
+        return AMBER
+    return RED
 
 
 def score_label(score: float) -> str:
     if score < 0.35:
-        return "✅ Sûre"
-    elif score < 0.65:
-        return "⚠️ Modérée"
-    else:
-        return "🚨 Suspecte"
+        return "CLEAR"
+    if score < 0.65:
+        return "CAUTION"
+    return "THREAT"
 
 
-def _result_for(results: list[dict], tid: str) -> dict | None:
-    """Retourne le résultat correspondant à un transaction_id donné."""
-    for r in results:
-        if r.get("transaction_id") == tid:
-            return r
-    return None
-
-
-def risk_emoji(score: float) -> str:
+def hud_class(score: float) -> str:
     if score < 0.35:
-        return "🟢"
-    elif score < 0.65:
-        return "🟡"
-    else:
-        return "🔴"
+        return "v-safe"
+    if score < 0.65:
+        return "v-warn"
+    return "v-danger"
 
 
-def format_reasons(reason: str) -> str:
-    """Formate les raisons comme pills HTML."""
-    if reason == "aucune anomalie détectée":
-        return '<span class="reason-pill">✅ Aucune anomalie</span>'
-    pills = []
-    for r in reason.split(";"):
-        r = r.strip()
-        if not r:
-            continue
-        # Choisir couleur selon criticité
-        if any(w in r.lower() for w in ["impossible", "dupliqué", "négatif", "nul", "manquant"]):
-            pills.append(f'<span class="reason-pill reason-pill-red">🔴 {r}</span>')
-        elif any(w in r.lower() for w in ["rapide", "risque", "élevé", "fréquence", "fois"]):
-            pills.append(f'<span class="reason-pill reason-pill-orange">🟡 {r}</span>')
-        else:
-            pills.append(f'<span class="reason-pill">🔵 {r}</span>')
-    return " ".join(pills)
+def _parse_amount(raw) -> float:
+    try:
+        return max(float(raw), 0.0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
-def build_gauge(score: float) -> go.Figure:
-    """Crée une jauge Plotly pour un score de fraude."""
-    color = score_color(score)
-    fig = go.Figure(go.Indicator(
-        mode="gauge+number",
-        value=score * 100,
-        number={"suffix": "%", "font": {"size": 28, "color": color, "family": "Inter"}},
-        gauge={
-            "axis": {"range": [0, 100], "tickfont": {"color": "#64748b", "size": 11}},
-            "bar": {"color": color, "thickness": 0.7},
-            "bgcolor": "#1e293b",
-            "borderwidth": 0,
-            "steps": [
-                {"range": [0, 35],  "color": "rgba(16,185,129,0.1)"},
-                {"range": [35, 65], "color": "rgba(245,158,11,0.1)"},
-                {"range": [65, 100],"color": "rgba(239,68,68,0.1)"},
-            ],
-            "threshold": {
-                "line": {"color": "#6366f1", "width": 2},
-                "thickness": 0.8,
-                "value": 50,
-            },
-        },
-    ))
-    fig.update_layout(
-        height=200,
-        margin=dict(l=20, r=20, t=10, b=10),
-        paper_bgcolor="rgba(0,0,0,0)",
-        font={"family": "Inter", "color": "#e2e8f0"},
+def city_clock(offset_hours: int) -> str:
+    dt = datetime.now(timezone.utc) + timedelta(hours=offset_hours)
+    return dt.strftime("%H:%M:%S")
+
+
+def clocks_html() -> str:
+    return (
+        f'<span>LOCAL {datetime.now().strftime("%H:%M:%S")}</span>'
+        f'<span>LOS ANGELES {city_clock(-7)}</span>'
+        f'<span>NEW YORK {city_clock(-4)}</span>'
+        f'<span>LONDON {city_clock(0)}</span>'
+        f'<span>PARIS {city_clock(1)}</span>'
+        f'<span>BEIJING {city_clock(8)}</span>'
     )
-    return fig
+
+
+CONTINENT_MAP = {
+    "US": "NORTH USA", "CA": "NORTH USA", "MX": "NORTH USA",
+    "BR": "SOUTH AM", "AR": "SOUTH AM", "CL": "SOUTH AM",
+    "FR": "EUROPE", "DE": "EUROPE", "GB": "EUROPE", "IT": "EUROPE",
+    "ES": "EUROPE", "NL": "EUROPE", "BE": "EUROPE", "RU": "EUROPE",
+    "NG": "AFRICA", "ZA": "AFRICA", "EG": "AFRICA", "KE": "AFRICA",
+    "CN": "ASIA", "JP": "ASIA", "IN": "ASIA", "KR": "ASIA",
+    "AU": "AUSTRALIA", "NZ": "AUSTRALIA",
+}
+
+
+def continent_of(country: str) -> str:
+    return CONTINENT_MAP.get((country or "").upper(), "EUROPE")
+
+
+def build_globe_payload(
+    transactions: list[dict],
+    results: list[dict],
+    threshold: float,
+    highlight_idx: int | None = None,
+) -> tuple[list[dict], list[dict], str | None]:
+    points = []
+    for i, (tx, res) in enumerate(zip(transactions, results)):
+        code = (tx.get("country") or "FR").upper()
+        lat, lon = COUNTRY_COORDS.get(code, (46.0, 2.0))
+        score = res.get("fraud_score", 0)
+        lift = 0.02 + score * 0.08
+        points.append({
+            "id": tx.get("transaction_id", f"T{i}"),
+            "lat": lat, "lon": lon,
+            "score": score,
+            "lift": lift,
+            "suspicious": res.get("fraud_score", 0) >= threshold,
+        })
+
+    arcs = []
+    by_user: dict[str, list[int]] = {}
+    for i, tx in enumerate(transactions):
+        uid = tx.get("user_id") or ""
+        if uid:
+            by_user.setdefault(uid, []).append(i)
+
+    for indices in by_user.values():
+        for j in range(len(indices) - 1):
+            i1, i2 = indices[j], indices[j + 1]
+            c1 = (transactions[i1].get("country") or "FR").upper()
+            c2 = (transactions[i2].get("country") or "FR").upper()
+            lat1, lon1 = COUNTRY_COORDS.get(c1, (46.0, 2.0))
+            lat2, lon2 = COUNTRY_COORDS.get(c2, (46.0, 2.0))
+            arcs.append({
+                "lat1": lat1, "lon1": lon1,
+                "lat2": lat2, "lon2": lon2,
+                "score": max(results[i1]["fraud_score"], results[i2]["fraud_score"]),
+                "lift": 0.15,
+            })
+
+    highlight_id = None
+    if highlight_idx is not None and highlight_idx < len(transactions):
+        highlight_id = transactions[highlight_idx].get("transaction_id")
+
+    return points, arcs, highlight_id
+
+
+def render_plasma_globe(
+    transactions: list[dict],
+    results: list[dict],
+    threshold: float,
+    highlight_idx: int | None = None,
+    height: int = 540,
+):
+    points, arcs, hid = build_globe_payload(transactions, results, threshold, highlight_idx)
+    html = build_plasma_globe_html(points, arcs, hid, height)
+    components.html(html, height=height + 4, scrolling=False)
+
+
+def traffic_bars_html(scores: list[float]) -> str:
+    bars = []
+    for i, s in enumerate(scores[:16]):
+        h = max(int(s * 100), 8)
+        delay = i * 0.12
+        bars.append(
+            f'<div class="tbar" style="height:{h}%;animation-delay:{delay}s"></div>'
+        )
+    return f'<div class="traffic-bars">{"".join(bars)}</div>'
+
+
+def bitstream_html() -> str:
+    lines = []
+    for _ in range(12):
+        hexline = " ".join(f"{random.randint(0,255):02X}" for _ in range(8))
+        lines.append(f"0x{hexline} // TX_STREAM_ACTIVE")
+    content = "<br>".join(lines) * 2
+    return f'<div class="bitstream"><div class="bitstream-inner">{content}</div></div>'
+
+
+def radar_table_html(transactions: list[dict], results: list[dict]) -> str:
+    rows = []
+    for tx, res in list(zip(transactions, results))[:8]:
+        tid = tx.get("transaction_id", "—")
+        uid = tx.get("user_id", "—") or "—"
+        score = res.get("fraud_score", 0)
+        rows.append(
+            f"<tr><td>{tid}</td><td>{uid}</td>"
+            f"<td>{score:.0%}</td><td>{tx.get('country','—')}</td></tr>"
+        )
+    return f"""
+    <table class="radar-table">
+        <tr><th>TX ID</th><th>USER</th><th>SCORE</th><th>GEO</th></tr>
+        {''.join(rows)}
+    </table>
+    """
+
+
+def render_continental_radars(transactions: list[dict]) -> None:
+    """Affiche les 6 radars continentaux via components.html (CSS embarqué)."""
+    regions = ["NORTH USA", "SOUTH AM", "EUROPE", "AFRICA", "ASIA", "AUSTRALIA"]
+    counts: dict[str, int] = {r: 0 for r in regions}
+    for tx in transactions:
+        region = continent_of(tx.get("country", ""))
+        counts[region] = counts.get(region, 0) + 1
+
+    cells = []
+    for r in regions:
+        n = counts.get(r, 0)
+        dur = round(max(1.5, 1.5 + n * 0.1), 2)
+        cells.append(f"""
+        <div class="cont-radar">
+            <div class="cr-circle">
+                <div class="cr-sweep" style="animation-duration:{dur}s"></div>
+            </div>
+            <div class="cr-label">{r}<br>{n} sig</div>
+        </div>""")
+
+    html = f"""<!DOCTYPE html><html><head><meta charset="utf-8">
+    <style>
+      * {{ margin:0; padding:0; box-sizing:border-box; }}
+      body {{ background:#000810; font-family:'Courier New',monospace; }}
+      .continental {{
+        display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:4px;
+      }}
+      .cont-radar {{ text-align:center; }}
+      .cr-circle {{
+        width:52px; height:52px; border-radius:50%; margin:0 auto;
+        border:1px solid rgba(0,255,255,0.35);
+        background:
+          radial-gradient(circle, transparent 30%, rgba(0,255,255,0.04) 31%, transparent 32%),
+          radial-gradient(circle, transparent 60%, rgba(0,255,255,0.07) 61%, transparent 62%),
+          #000810;
+        position:relative; overflow:hidden;
+      }}
+      .cr-sweep {{
+        position:absolute; top:50%; left:50%; width:50%; height:1px;
+        background:linear-gradient(90deg,#00ffff,transparent);
+        transform-origin:left center;
+        animation:spin linear infinite;
+      }}
+      @keyframes spin {{ to {{ transform:rotate(360deg); }} }}
+      .cr-label {{
+        font-size:9px; color:rgba(0,255,255,0.45); margin-top:4px;
+        letter-spacing:0.5px; line-height:1.4;
+      }}
+    </style></head><body>
+    <div class="continental">{"".join(cells)}</div>
+    </body></html>"""
+
+    components.html(html, height=145, scrolling=False)
+
+
+def waveform_html() -> str:
+    bars = []
+    for i in range(40):
+        delay = i * 0.05
+        bars.append(f'<div class="wbar" style="animation-delay:{delay}s"></div>')
+    return f'<div class="waveform">{"".join(bars)}</div>'
+
+
+def satellite_svg() -> str:
+    return """
+    <svg class="sat-svg" viewBox="0 0 160 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="70" y="35" width="20" height="10" stroke="#00ffff" stroke-width="0.8" fill="rgba(0,255,255,0.05)"/>
+      <line x1="50" y1="40" x2="70" y2="40" stroke="#00ffff" stroke-width="0.6" opacity="0.7"/>
+      <line x1="90" y1="40" x2="110" y2="40" stroke="#00ffff" stroke-width="0.6" opacity="0.7"/>
+      <rect x="30" y="38" width="20" height="4" stroke="#00ffff" stroke-width="0.5" fill="none"/>
+      <rect x="110" y="38" width="20" height="4" stroke="#00ffff" stroke-width="0.5" fill="none"/>
+      <line x1="80" y1="45" x2="80" y2="60" stroke="#00ffff" stroke-width="0.5" opacity="0.5"/>
+      <circle cx="80" cy="30" r="3" stroke="#00ffff" stroke-width="0.6" fill="rgba(0,255,255,0.2)">
+        <animate attributeName="opacity" values="0.3;1;0.3" dur="2s" repeatCount="indefinite"/>
+      </circle>
+      <text x="5" y="75" fill="rgba(0,255,255,0.4)" font-size="7" font-family="monospace">SAT-025 · ORBIT ACTIVE</text>
+    </svg>
+    """
+
+
+def target_panels_html(tx: dict, res: dict) -> str:
+    code = (tx.get("country") or "FR").upper()
+    lat, lon = COUNTRY_COORDS.get(code, (46.0, 2.0))
+    score = res.get("fraud_score", 0)
+    color = score_color(score)
+    return f"""
+    <div class="target-box">
+        <div class="pnl-title">Global Position</div>
+        <div><span class="lbl">LAT </span><span class="val">{lat:.4f}°</span></div>
+        <div><span class="lbl">LON </span><span class="val">{lon:.4f}°</span></div>
+        <div><span class="lbl">ALT </span><span class="val">{(0.02+score*0.08):.4f}</span></div>
+        <div><span class="lbl">ZONE </span><span class="val">{code}</span></div>
+    </div>
+    <div class="target-box">
+        <div class="pnl-title">Target Data</div>
+        <div><span class="lbl">ID </span><span class="val" style="color:{color}">{tx.get('transaction_id','—')}</span></div>
+        <div><span class="lbl">USER </span><span class="val">{tx.get('user_id','—')}</span></div>
+        <div><span class="lbl">SCORE </span><span class="val" style="color:{color}">{score:.0%}</span></div>
+        <div><span class="lbl">STATUS </span><span class="val" style="color:{color}">{score_label(score)}</span></div>
+        <div><span class="lbl">AMT </span><span class="val">{tx.get('amount','—')} {tx.get('currency','')}</span></div>
+        <div style="margin-top:0.3rem;color:rgba(77,208,225,0.5);font-size:0.52rem;">{res.get('reason','')[:80]}</div>
+    </div>
+    """
+
+
+def flight_track_html(tx: dict, res: dict) -> str:
+    score = res.get("fraud_score", 0)
+    c1 = (tx.get("country") or "—").upper()
+    return f"""
+    <div class="pnl-title">Transaction Track</div>
+    <div style="font-size:0.58rem;line-height:1.7;color:rgba(77,208,225,0.7);">
+        <span style="color:{CYAN}">{tx.get('transaction_id','—')}</span>
+        · {tx.get('user_id','—')} · {tx.get('merchant','—')}<br>
+        ORIGIN <span style="color:{CYAN}">{c1}</span>
+        → DEST <span style="color:{CYAN}">{tx.get('currency','—')}</span>
+        · SCORE <span style="color:{score_color(score)}">{score:.0%}</span>
+    </div>
+    <div class="flight-bar"><div class="flight-fill" style="width:{score*100:.0f}%"></div></div>
+    <div style="font-size:0.5rem;color:rgba(0,255,255,0.35);">TRACK PROGRESS · {score_label(score)}</div>
+    """
 
 
 # ---------------------------------------------------------------------------
-# Chargement des données
+# Données
 # ---------------------------------------------------------------------------
 
 def load_data_from_upload(uploaded_file) -> list[dict]:
-    """Charge et normalise un CSV uploadé."""
     import csv
     content = uploaded_file.read().decode("utf-8")
     reader = csv.DictReader(io.StringIO(content))
@@ -356,700 +562,657 @@ def load_data_from_upload(uploaded_file) -> list[dict]:
 
 
 def get_demo_transactions() -> list[dict]:
-    """Retourne les transactions de démonstration."""
-    demo_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                             "data", "sample_transactions.csv")
-    txs = load_transactions(demo_path)
-    if txs:
-        return txs
-    # Fallback si le CSV n'existe pas
-    return [
-        {"transaction_id": "T001", "timestamp": "2026-06-05T10:00:00+00:00",
-         "user_id": "U1", "amount": "150.00", "currency": "EUR",
-         "merchant": "Carrefour", "country": "FR", "card_present": True},
-        {"transaction_id": "T002", "timestamp": "2026-06-05T10:01:00+00:00",
-         "user_id": "U1", "amount": "-50.00", "currency": "EUR",
-         "merchant": "SomeMerchant", "country": "FR", "card_present": False},
-        {"transaction_id": "T003", "timestamp": "2026-06-05T10:30:00+00:00",
-         "user_id": "U1", "amount": "15000.00", "currency": "USD",
-         "merchant": "LuxuryStore", "country": "US", "card_present": False},
-        {"transaction_id": "T004", "timestamp": "", "user_id": "",
-         "amount": "", "currency": "XOF", "merchant": "", "country": "TG",
-         "card_present": None},
-        {"transaction_id": "T005", "timestamp": "2026-06-05T09:00:00+00:00",
-         "user_id": "U2", "amount": "200.00", "currency": "EUR",
-         "merchant": "Amazon", "country": "DE", "card_present": True},
-        {"transaction_id": "T005", "timestamp": "2026-06-05T09:05:00+00:00",
-         "user_id": "U2", "amount": "999.00", "currency": "EUR",
-         "merchant": "DarkShop", "country": "RU", "card_present": False},
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sample_transactions.csv")
+    return load_transactions(path) or []
+
+
+# ---------------------------------------------------------------------------
+# Résultats dynamiques post-scan
+# ---------------------------------------------------------------------------
+
+RESULTS_CSS = f"""
+<style>
+/* ── Résultats post-scan ── */
+.results-header {{
+    font-family:'Orbitron',sans-serif; font-size:0.7rem; letter-spacing:3px;
+    color:{CYAN}; text-shadow:0 0 10px rgba(0,255,255,0.4);
+    border-bottom:1px solid rgba(0,255,255,0.2); padding-bottom:0.4rem;
+    margin:1.2rem 0 0.8rem;
+    display:flex; justify-content:space-between; align-items:center;
+}}
+.results-grid {{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));
+    gap:0.5rem;
+    margin-bottom:1rem;
+}}
+.res-card {{
+    background:rgba(0,15,30,0.8);
+    border:1px solid var(--cc);
+    border-left:3px solid var(--cc);
+    padding:0.6rem 0.75rem;
+    position:relative;
+    animation: cardIn 0.4s ease forwards;
+    opacity:0;
+}}
+@keyframes cardIn {{
+    from {{ opacity:0; transform:translateY(8px); }}
+    to   {{ opacity:1; transform:translateY(0); }}
+}}
+.res-card-id {{
+    font-family:'Orbitron',sans-serif; font-size:0.68rem; font-weight:700;
+    color:var(--cc);
+}}
+.res-card-meta {{
+    font-size:0.58rem; color:rgba(77,208,225,0.55); margin-top:0.2rem;
+    line-height:1.6;
+}}
+.res-card-score {{
+    font-family:'Orbitron',sans-serif; font-size:1.1rem; font-weight:700;
+    color:var(--cc); text-align:right; position:absolute; top:0.5rem; right:0.75rem;
+}}
+.res-bar {{
+    height:2px; background:rgba(0,255,255,0.08); margin:0.35rem 0 0.2rem; overflow:hidden;
+}}
+.res-bar-fill {{
+    height:100%; background:var(--cc);
+    box-shadow:0 0 6px var(--cc);
+}}
+.res-reason {{
+    font-size:0.55rem; color:rgba(77,208,225,0.4); line-height:1.5; margin-top:0.15rem;
+}}
+.res-badge {{
+    display:inline-block; font-size:0.5rem; letter-spacing:1px; font-family:'Orbitron',sans-serif;
+    padding:0.1rem 0.3rem; border:1px solid var(--cc); color:var(--cc);
+    background:rgba(0,0,0,0.4); margin-top:0.2rem;
+}}
+.kpi-strip {{
+    display:flex; gap:0.6rem; margin-bottom:0.8rem; flex-wrap:wrap;
+}}
+.kpi-box {{
+    flex:1; min-width:90px;
+    background:rgba(0,15,30,0.85);
+    border:1px solid rgba(0,255,255,0.15);
+    border-top:2px solid var(--kc);
+    padding:0.5rem 0.7rem; text-align:center;
+    animation: cardIn 0.5s ease forwards; opacity:0;
+}}
+.kpi-val {{
+    font-family:'Orbitron',sans-serif; font-size:1.4rem; font-weight:700; color:var(--kc);
+    text-shadow:0 0 10px var(--kc);
+}}
+.kpi-lbl {{
+    font-size:0.52rem; letter-spacing:1.5px; color:rgba(0,255,255,0.45); margin-top:0.15rem;
+}}
+.threat-row {{
+    background:rgba(255,51,85,0.06);
+    border:1px solid rgba(255,51,85,0.25);
+    border-left:3px solid {RED};
+    padding:0.55rem 0.75rem; margin:0.3rem 0;
+    animation: cardIn 0.5s ease forwards; opacity:0;
+    font-size:0.62rem;
+}}
+.threat-row-id {{
+    font-family:'Orbitron',sans-serif; font-size:0.65rem; color:{RED}; font-weight:700;
+}}
+</style>
+"""
+
+def _render_scan_results(scan_data: list[tuple], threshold: float):
+    """Affiche les résultats du scan de façon dynamique et visuelle."""
+    st.markdown(RESULTS_CSS, unsafe_allow_html=True)
+
+    all_tx = [d[0] for d in scan_data]
+    all_res = [d[1] for d in scan_data]
+    total = len(all_res)
+    threats = [(tx, res) for tx, res in scan_data if res["fraud_score"] >= threshold]
+    n_thr = len(threats)
+    avg_score = sum(r["fraud_score"] for r in all_res) / total if total else 0
+    max_score = max(r["fraud_score"] for r in all_res) if all_res else 0
+    n_countries = len({tx.get("country") for tx in all_tx if tx.get("country")})
+
+    # KPI strip
+    kpis = [
+        (str(total),   "SIGNATURES",  CYAN,  "0s"),
+        (str(n_thr),   "THREATS",     RED,   "0.1s"),
+        (f"{avg_score:.0%}", "AVG SCORE", AMBER, "0.2s"),
+        (f"{max_score:.0%}", "MAX SCORE", RED if max_score >= 0.65 else AMBER, "0.3s"),
+        (str(n_countries), "COUNTRIES", CYAN2, "0.4s"),
     ]
-
-
-# ---------------------------------------------------------------------------
-# Interface principale
-# ---------------------------------------------------------------------------
-
-def render_interface():
-    """Point d'entrée principal de l'interface."""
-
-    # ── Header héro ──────────────────────────────────────────────────────────
-    st.markdown("""
-    <div class="hero-header">
-        <div class="hero-title">🛡️ FraudShield AI</div>
-        <div class="hero-subtitle">
-            Détection de fraude financière par Intelligence Artificielle · LBS Hackathon IT 2026
+    kpi_html = "".join(f"""
+        <div class="kpi-box" style="--kc:{c};animation-delay:{d}">
+            <div class="kpi-val">{v}</div>
+            <div class="kpi-lbl">{l}</div>
         </div>
+    """ for v, l, c, d in kpis)
+
+    st.markdown(f"""
+    <div class="results-header">
+        <span>◈ RAPPORT D'ANALYSE — SCAN COMPLET</span>
+        <span style="font-size:0.55rem;color:rgba(0,255,255,0.4);">
+            {total} SIGNATURES · {n_thr} MENACES DÉTECTÉES
+        </span>
     </div>
+    <div class="kpi-strip">{kpi_html}</div>
     """, unsafe_allow_html=True)
 
-    # ── Sidebar ───────────────────────────────────────────────────────────────
-    with st.sidebar:
-        st.markdown("### ⚙️ Source de données")
-        data_source = st.radio(
-            "Choisir la source :",
-            ["📂 Données de démonstration", "📤 Importer un CSV"],
-            label_visibility="collapsed",
-        )
-
-        transactions = []
-
-        if data_source == "📤 Importer un CSV":
-            uploaded = st.file_uploader(
-                "Glissez votre fichier CSV ici",
-                type=["csv"],
-                help="Format attendu : transaction_id, timestamp, user_id, amount, currency, merchant, country, card_present",
-            )
-            if uploaded:
-                try:
-                    transactions = load_data_from_upload(uploaded)
-                    st.success(f"✅ {len(transactions)} transactions chargées")
-                except Exception as e:
-                    st.error(f"❌ Erreur de lecture : {e}")
-        else:
-            transactions = get_demo_transactions()
-            st.info(f"📊 {len(transactions)} transactions de démo chargées")
-
-        st.markdown("---")
-        st.markdown("### 🎚️ Filtres")
-
-        threshold = st.slider(
-            "Seuil de suspicion",
-            min_value=0.0, max_value=1.0, value=0.5, step=0.05,
-            help="Au-dessus de ce seuil, une transaction est marquée 'suspecte'",
-        )
-
-        show_only_suspicious = st.checkbox("Afficher uniquement les suspectes", value=False)
-
-        st.markdown("---")
-        st.markdown("""
-        <div style="font-size:0.75rem; color:#475569; line-height:1.6;">
-            <strong style="color:#6366f1;">🔴 Score ≥ 0.65</strong> — Très suspect<br>
-            <strong style="color:#f59e0b;">🟡 0.35 ≤ score < 0.65</strong> — Modéré<br>
-            <strong style="color:#10b981;">🟢 Score < 0.35</strong> — Normal<br><br>
-            <strong style="color:#94a3b8;">Seuil de décision :</strong> 0.50 (configurable)
+    # Menaces en priorité
+    if threats:
+        st.markdown(f"""
+        <div style="font-family:Orbitron;font-size:0.6rem;letter-spacing:2px;
+             color:{RED};margin:0.6rem 0 0.4rem;text-shadow:0 0 8px rgba(255,51,85,0.4);">
+            ▲ MENACES PRIORITAIRES ({n_thr})
         </div>
         """, unsafe_allow_html=True)
 
-    # ── Analyse ───────────────────────────────────────────────────────────────
+        for delay_i, (tx, res) in enumerate(sorted(threats, key=lambda x: -x[1]["fraud_score"])):
+            score = res["fraud_score"]
+            color = score_color(score)
+            st.markdown(f"""
+            <div class="threat-row" style="animation-delay:{delay_i*0.08}s">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="threat-row-id">▲ {tx.get('transaction_id','—')} — {score:.0%}</span>
+                    <span style="color:rgba(77,208,225,0.5);font-size:0.55rem;">
+                        {tx.get('user_id','—')} · {tx.get('country','—')} ·
+                        {tx.get('amount','—')} {tx.get('currency','')}
+                    </span>
+                </div>
+                <div style="height:2px;background:rgba(255,51,85,0.12);margin:0.3rem 0;overflow:hidden;">
+                    <div style="height:100%;width:{score*100:.0f}%;background:{RED};
+                                box-shadow:0 0 8px {RED};"></div>
+                </div>
+                <div style="color:rgba(255,100,120,0.6);font-size:0.55rem;">{res.get('reason','')}</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+    # Toutes les transactions en grille
+    st.markdown(
+        f'<div style="font-family:Orbitron;font-size:0.6rem;letter-spacing:2px;'
+        f'color:{CYAN};margin:0.8rem 0 0.4rem;">◈ TOUTES LES SIGNATURES ({total})</div>',
+        unsafe_allow_html=True,
+    )
+
+    sorted_data = sorted(scan_data, key=lambda x: -x[1]["fraud_score"])
+    # Affichage en 3 colonnes Streamlit
+    col_w = 3
+    for row_start in range(0, len(sorted_data), col_w):
+        row_items = sorted_data[row_start: row_start + col_w]
+        cols = st.columns(col_w)
+        for col_i, (tx, res) in enumerate(row_items):
+            score = res["fraud_score"]
+            color = score_color(score)
+            icon = "▲" if score >= threshold else ("◆" if score >= 0.35 else "●")
+            delay = (row_start + col_i) * 0.04
+            with cols[col_i]:
+                st.markdown(
+                    f'<div class="res-card" style="--cc:{color};animation-delay:{delay}s">'
+                    f'<div class="res-card-id">{icon} {tx.get("transaction_id","—")}</div>'
+                    f'<div class="res-card-score">{score:.0%}</div>'
+                    f'<div class="res-card-meta">'
+                    f'👤 {tx.get("user_id","—")}<br>'
+                    f'🌍 {tx.get("country","—")} · 💰 {tx.get("amount","—")} {tx.get("currency","")}'
+                    f'</div>'
+                    f'<div class="res-bar"><div class="res-bar-fill" style="width:{score*100:.0f}%"></div></div>'
+                    f'<div class="res-reason">{res.get("reason","")[:80]}</div>'
+                    f'<span class="res-badge">{score_label(score)}</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+
+    # ── SECTION GRAPHIQUES D'INTERPRÉTATION ──────────────────────────────
+    st.markdown(f"""
+    <div style="font-family:Orbitron,sans-serif;font-size:0.7rem;letter-spacing:3px;
+         color:{CYAN};border-bottom:1px solid rgba(0,255,255,0.2);
+         padding-bottom:0.4rem;margin:1.4rem 0 1rem;
+         text-shadow:0 0 10px rgba(0,255,255,0.3);">
+        ◈ ANALYSE GRAPHIQUE — INTERPRÉTATION DES DONNÉES
+    </div>
+    """, unsafe_allow_html=True)
+
+    _CHART_LAYOUT = dict(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,15,30,0.75)",
+        font=dict(family="Share Tech Mono", color=CYAN2, size=9),
+        margin=dict(l=40, r=20, t=30, b=40),
+        legend=dict(font=dict(size=8), bgcolor="rgba(0,0,0,0)", bordercolor="rgba(0,255,255,0.1)"),
+    )
+    _GRID = dict(gridcolor="rgba(0,255,255,0.06)", zeroline=False)
+
+    # Construire le dataframe global
+    df = pd.DataFrame([
+        {
+            "id":        tx.get("transaction_id", f"T{i}"),
+            "user":      tx.get("user_id", "—") or "—",
+            "country":   (tx.get("country") or "??").upper(),
+            "amount":    _parse_amount(tx.get("amount")),
+            "timestamp": tx.get("timestamp", ""),
+            "merchant":  tx.get("merchant", "—"),
+            "score":     res["fraud_score"],
+            "suspicious": res["fraud_score"] >= threshold,
+            "reason":    res.get("reason", ""),
+        }
+        for i, (tx, res) in enumerate(scan_data)
+    ])
+
+    # ── Ligne 1 : Courbe des scores + Distribution ──────────────────────
+    r1c1, r1c2 = st.columns(2)
+
+    with r1c1:
+        st.markdown(f'<div class="sec-title">Courbe des scores de fraude</div>',
+                    unsafe_allow_html=True)
+        df_sorted = df.sort_values("score", ascending=False).reset_index(drop=True)
+        fig1 = go.Figure()
+        # Zone remplie sous la courbe
+        fig1.add_trace(go.Scatter(
+            x=df_sorted["id"], y=df_sorted["score"],
+            mode="lines+markers",
+            line=dict(color=CYAN, width=2, shape="spline"),
+            marker=dict(size=[10 if s else 5 for s in df_sorted["suspicious"]],
+                        color=[score_color(s) for s in df_sorted["score"]],
+                        line=dict(width=1, color="rgba(0,0,0,0.4)")),
+            fill="tozeroy",
+            fillcolor="rgba(0,255,255,0.06)",
+            hovertemplate="<b>%{x}</b><br>Score: %{y:.0%}<extra></extra>",
+            name="Score",
+        ))
+        fig1.add_hline(y=threshold, line_dash="dot", line_color=RED, line_width=1.5,
+                       annotation_text=f"Seuil {threshold:.0%}",
+                       annotation_font=dict(color=RED, size=8))
+        fig1.add_hrect(y0=threshold, y1=1, fillcolor="rgba(255,51,85,0.04)",
+                       line_width=0)
+        fig1.update_layout(**_CHART_LAYOUT, height=280,
+                           xaxis=dict(title="", tickangle=-40, **_GRID),
+                           yaxis=dict(title="Score", range=[0, 1.05], **_GRID))
+        st.plotly_chart(fig1, key="ch_curve")
+
+    with r1c2:
+        st.markdown('<div class="sec-title">Distribution des scores</div>',
+                    unsafe_allow_html=True)
+        fig2 = go.Figure()
+        fig2.add_trace(go.Histogram(
+            x=df["score"], nbinsx=20,
+            marker=dict(color=CYAN, opacity=0.75,
+                        line=dict(color="rgba(0,0,0,0.3)", width=0.5)),
+            name="Toutes",
+        ))
+        fig2.add_trace(go.Histogram(
+            x=df[df["suspicious"]]["score"], nbinsx=20,
+            marker=dict(color=RED, opacity=0.55,
+                        line=dict(color="rgba(0,0,0,0.3)", width=0.5)),
+            name="Menaces",
+        ))
+        fig2.add_vline(x=threshold, line_dash="dot", line_color=AMBER, line_width=1.5,
+                       annotation_text=f"Seuil", annotation_font=dict(color=AMBER, size=8))
+        fig2.update_layout(**_CHART_LAYOUT, height=280, barmode="overlay",
+                           xaxis=dict(title="Score de fraude", **_GRID),
+                           yaxis=dict(title="Nb transactions", **_GRID))
+        st.plotly_chart(fig2, key="ch_hist")
+
+    # ── Ligne 2 : Montant vs Score + Risque par pays ────────────────────
+    r2c1, r2c2 = st.columns(2)
+
+    with r2c1:
+        st.markdown('<div class="sec-title">Montant vs Score de fraude</div>',
+                    unsafe_allow_html=True)
+        df_amt = df[df["amount"] > 0].copy()
+        fig3 = go.Figure()
+        for label, mask, color in [
+            ("CLEAR",   df_amt["score"] < 0.35,                   CYAN2),
+            ("CAUTION", (df_amt["score"] >= 0.35) & (df_amt["score"] < 0.65), AMBER),
+            ("THREAT",  df_amt["score"] >= 0.65,                  RED),
+        ]:
+            sub = df_amt[mask]
+            if sub.empty:
+                continue
+            fig3.add_trace(go.Scatter(
+                x=sub["amount"], y=sub["score"],
+                mode="markers+text",
+                marker=dict(size=9, color=color, opacity=0.85,
+                            line=dict(width=1, color="rgba(0,0,0,0.3)")),
+                text=sub["id"], textposition="top center",
+                textfont=dict(size=7, color="rgba(77,208,225,0.5)"),
+                name=label,
+                hovertemplate="<b>%{text}</b><br>Montant: %{x:.0f}<br>Score: %{y:.0%}<extra></extra>",
+            ))
+        fig3.add_hline(y=threshold, line_dash="dot", line_color=RED, line_width=1,
+                       annotation_text="Seuil", annotation_font=dict(color=RED, size=8))
+        fig3.update_layout(**_CHART_LAYOUT, height=290,
+                           xaxis=dict(title="Montant", type="log", **_GRID),
+                           yaxis=dict(title="Score", range=[0, 1.05], **_GRID))
+        st.plotly_chart(fig3, key="ch_scatter")
+
+    with r2c2:
+        st.markdown('<div class="sec-title">Risque moyen par pays</div>',
+                    unsafe_allow_html=True)
+        geo_agg = df.groupby("country").agg(
+            avg_score=("score", "mean"),
+            n=("score", "count"),
+            threats=("suspicious", "sum"),
+        ).reset_index().sort_values("avg_score", ascending=True)
+        fig4 = go.Figure()
+        fig4.add_trace(go.Bar(
+            x=geo_agg["avg_score"],
+            y=geo_agg["country"],
+            orientation="h",
+            marker=dict(
+                color=[score_color(s) for s in geo_agg["avg_score"]],
+                line=dict(color="rgba(0,0,0,0.3)", width=0.5),
+            ),
+            text=[f"{s:.0%} ({int(t)} ⚠)" for s, t in
+                  zip(geo_agg["avg_score"], geo_agg["threats"])],
+            textposition="outside",
+            textfont=dict(size=8, color=CYAN2),
+            hovertemplate="<b>%{y}</b><br>Score moyen: %{x:.0%}<extra></extra>",
+        ))
+        fig4.add_vline(x=threshold, line_dash="dot", line_color=AMBER, line_width=1)
+        fig4.update_layout(**_CHART_LAYOUT,
+                           height=max(200, len(geo_agg) * 28),
+                           xaxis=dict(title="Score moyen", range=[0, 1.05], **_GRID),
+                           yaxis=dict(title="", **_GRID))
+        st.plotly_chart(fig4, key="ch_country")
+
+    # ── Ligne 3 : Timeline + Radar utilisateurs ─────────────────────────
+    r3c1, r3c2 = st.columns(2)
+
+    with r3c1:
+        st.markdown('<div class="sec-title">Timeline des transactions</div>',
+                    unsafe_allow_html=True)
+        df_ts = df[df["timestamp"] != ""].copy()
+        df_ts["ts_parsed"] = pd.to_datetime(df_ts["timestamp"], errors="coerce", utc=True)
+        df_ts = df_ts.dropna(subset=["ts_parsed"]).sort_values("ts_parsed")
+        if not df_ts.empty:
+            fig5 = go.Figure()
+            for label, mask, color, sym in [
+                ("CLEAR",   df_ts["score"] < 0.35,   CYAN2, "circle"),
+                ("CAUTION", (df_ts["score"] >= 0.35) & (df_ts["score"] < 0.65), AMBER, "diamond"),
+                ("THREAT",  df_ts["score"] >= 0.65,  RED,   "x"),
+            ]:
+                sub = df_ts[mask]
+                if sub.empty:
+                    continue
+                fig5.add_trace(go.Scatter(
+                    x=sub["ts_parsed"], y=sub["score"],
+                    mode="markers",
+                    marker=dict(size=10, color=color, symbol=sym, opacity=0.9,
+                                line=dict(width=1, color="rgba(0,0,0,0.3)")),
+                    text=sub["id"],
+                    hovertemplate="<b>%{text}</b><br>%{x}<br>Score: %{y:.0%}<extra></extra>",
+                    name=label,
+                ))
+            # Courbe lissée du risque dans le temps
+            fig5.add_trace(go.Scatter(
+                x=df_ts["ts_parsed"], y=df_ts["score"],
+                mode="lines",
+                line=dict(color="rgba(0,255,255,0.25)", width=1.5, dash="dot", shape="spline"),
+                showlegend=False, hoverinfo="skip",
+            ))
+            fig5.add_hline(y=threshold, line_dash="dot", line_color=RED, line_width=1)
+            fig5.update_layout(**_CHART_LAYOUT, height=290,
+                               xaxis=dict(title="Heure", **_GRID),
+                               yaxis=dict(title="Score", range=[0, 1.05], **_GRID))
+            st.plotly_chart(fig5, key="ch_timeline")
+        else:
+            st.markdown(
+                '<div style="color:rgba(0,255,255,0.3);font-size:0.65rem;padding:1rem;">'
+                'Aucun horodatage disponible pour la timeline.</div>',
+                unsafe_allow_html=True,
+            )
+
+    with r3c2:
+        st.markdown('<div class="sec-title">Profil de risque par utilisateur</div>',
+                    unsafe_allow_html=True)
+        user_agg = df[df["user"] != "—"].groupby("user").agg(
+            avg_score=("score", "mean"),
+            max_score=("score", "max"),
+            n_tx=("score", "count"),
+            n_threats=("suspicious", "sum"),
+            total_amount=("amount", "sum"),
+        ).reset_index()
+
+        if len(user_agg) >= 3:
+            # Radar chart multi-axes
+            categories = ["Score Moyen", "Score Max", "Fréquence", "Taux Menace", "Volume €"]
+            fig6 = go.Figure()
+            max_n = user_agg["n_tx"].max() or 1
+            max_amt = user_agg["total_amount"].max() or 1
+
+            for _, row in user_agg.iterrows():
+                vals = [
+                    row["avg_score"],
+                    row["max_score"],
+                    row["n_tx"] / max_n,
+                    row["n_threats"] / row["n_tx"] if row["n_tx"] else 0,
+                    min(row["total_amount"] / max_amt, 1.0),
+                ]
+                vals += [vals[0]]  # fermer le polygone
+                fig6.add_trace(go.Scatterpolar(
+                    r=vals,
+                    theta=categories + [categories[0]],
+                    fill="toself",
+                    fillcolor=hex_to_rgba(score_color(row["avg_score"]), 0.08),
+                    line=dict(color=score_color(row["avg_score"]), width=1.5),
+                    name=row["user"],
+                    hovertemplate=(
+                        f"<b>{row['user']}</b><br>"
+                        f"Score moy: {row['avg_score']:.0%}<br>"
+                        f"Nb tx: {int(row['n_tx'])}<br>"
+                        f"Menaces: {int(row['n_threats'])}<extra></extra>"
+                    ),
+                ))
+            fig6.update_layout(
+                **_CHART_LAYOUT,
+                height=290,
+                polar=dict(
+                    bgcolor="rgba(0,15,30,0.6)",
+                    radialaxis=dict(visible=True, range=[0, 1], gridcolor="rgba(0,255,255,0.1)",
+                                    tickfont=dict(size=7, color=CYAN2)),
+                    angularaxis=dict(gridcolor="rgba(0,255,255,0.12)",
+                                     tickfont=dict(size=8, color=CYAN)),
+                ),
+            )
+            st.plotly_chart(fig6, key="ch_radar")
+        else:
+            # Fallback: barres comparatives utilisateurs
+            fig6b = go.Figure(go.Bar(
+                x=user_agg["user"],
+                y=user_agg["max_score"],
+                marker=dict(color=[score_color(s) for s in user_agg["max_score"]]),
+                text=[f"{s:.0%}" for s in user_agg["max_score"]],
+                textposition="outside", textfont=dict(size=8, color=CYAN2),
+            ))
+            fig6b.update_layout(**_CHART_LAYOUT, height=290,
+                                xaxis=dict(title="Utilisateur", **_GRID),
+                                yaxis=dict(title="Score max", range=[0, 1.1], **_GRID))
+            st.plotly_chart(fig6b, key="ch_users")
+
+
+# ---------------------------------------------------------------------------
+# Interface principale — layout exact référence
+# ---------------------------------------------------------------------------
+
+def render_interface():
+    # Contrôles discrets en haut
+    with st.expander("◈ CONTROL PANEL", expanded=False):
+        c1, c2, c3, c4 = st.columns(4)
+        with c1:
+            source = st.radio("SOURCE", ["DÉMO", "IMPORT CSV"], horizontal=True)
+        with c2:
+            threshold = st.slider("SEUIL ALERTE", 0.0, 1.0, 0.5, 0.05)
+        with c3:
+            sim_speed = st.select_slider("VITESSE SCAN", [0.05, 0.1, 0.2, 0.35], value=0.2)
+        with c4:
+            uploaded = None
+            if source == "IMPORT CSV":
+                uploaded = st.file_uploader("CSV", type=["csv"])
+
+    transactions = []
+    if source == "IMPORT CSV" and uploaded:
+        try:
+            transactions = load_data_from_upload(uploaded)
+        except Exception as e:
+            st.error(str(e))
+    else:
+        transactions = get_demo_transactions()
+
     if not transactions:
         st.markdown("""
-        <div style="text-align:center; padding:4rem; color:#475569;">
-            <div style="font-size:4rem;">📂</div>
-            <div style="font-size:1.2rem; margin-top:1rem;">Importez un fichier CSV ou utilisez les données de démo</div>
+        <div class="hud-root" style="text-align:center;padding:4rem;color:rgba(0,255,255,0.3);">
+            <div style="font-family:Orbitron;font-size:1.5rem;letter-spacing:6px;">GLOBAL TRACK SYS</div>
+            <div style="margin-top:1rem;letter-spacing:3px;">AWAITING TARGET DATA</div>
         </div>
         """, unsafe_allow_html=True)
         return
 
-    # Lancer la détection
-    with st.spinner("🔍 Analyse des transactions en cours..."):
+    with st.spinner(""):
         try:
             results = detect_fraud(transactions)
         except Exception as e:
-            st.error(f"❌ Erreur lors de la détection : {e}")
+            st.error(f"ENGINE ERROR: {e}")
             return
 
-    # Appliquer le seuil personnalisé
     for r in results:
         r["is_suspicious"] = r["fraud_score"] >= threshold
 
-    # Construire le DataFrame
-    df_results = pd.DataFrame(results)
-    df_tx = pd.DataFrame(transactions)
+    scores = [r["fraud_score"] for r in results]
+    n_threats = sum(1 for r in results if r["is_suspicious"])
+    top_threat_idx = max(range(len(results)), key=lambda i: results[i]["fraud_score"])
+    top_tx, top_res = transactions[top_threat_idx], results[top_threat_idx]
 
-    # Fusionner
-    if "transaction_id" in df_tx.columns:
-        df = pd.merge(df_tx, df_results, on="transaction_id", how="left")
-    else:
-        df = pd.concat([df_tx, df_results], axis=1)
+    sel_idx = st.session_state.get("sel_idx", top_threat_idx)
+    if sel_idx >= len(transactions):
+        sel_idx = 0
+    sel_tx, sel_res = transactions[sel_idx], results[sel_idx]
 
-    # Colonnes numériques
-    if "amount" in df.columns:
-        df["amount_num"] = pd.to_numeric(df["amount"], errors="coerce")
-
-    # Statistiques
-    total = len(results)
-    n_suspicious = sum(1 for r in results if r["is_suspicious"])
-    n_safe = total - n_suspicious
-    avg_score = sum(r["fraud_score"] for r in results) / total if total else 0
-    max_score = max((r["fraud_score"] for r in results), default=0)
-
-    # ── KPI Métriques ─────────────────────────────────────────────────────────
-    st.markdown('<div class="section-title">📊 Vue d\'ensemble</div>', unsafe_allow_html=True)
-
-    c1, c2, c3, c4 = st.columns(4)
-
-    with c1:
-        st.markdown(f"""
-        <div class="metric-card">
-            <div class="metric-label">Total transactions</div>
-            <div class="metric-value metric-info">{total}</div>
+    # ── HEADER ────────────────────────────────────────────────────────────
+    st.markdown(f"""
+    <div class="hud-root">
+        <div class="hud-top">
+            <div class="hud-logo">◈ GLOBAL TRACK SYS</div>
+            <div class="hud-clocks">{clocks_html()}</div>
+            <div class="hud-status">
+                <span class="pill on">SCANNING</span>
+                <span class="pill on">TELEMETRY</span>
+                <span class="pill on">DATA</span>
+                <span class="pill">TARGETS {len(transactions)}</span>
+                <span class="pill" style="color:{RED if n_threats else CYAN}">
+                    ALERTS {n_threats}
+                </span>
+            </div>
         </div>
-        """, unsafe_allow_html=True)
+    """, unsafe_allow_html=True)
 
-    with c2:
-        pct = round(n_suspicious / total * 100, 1) if total else 0
-        st.markdown(f"""
-        <div class="metric-card">
-            <div class="metric-label">🚨 Suspectes</div>
-            <div class="metric-value metric-danger">{n_suspicious}</div>
-            <div style="color:#64748b;font-size:0.8rem;">{pct}% du total</div>
-        </div>
-        """, unsafe_allow_html=True)
+    # ── CORPS ─────────────────────────────────────────────────────────────
+    col_l, col_g, col_r = st.columns([1.05, 2.5, 1.05])
+    with col_l:
+        # Section : Network Traffic
+        st.markdown(
+            f'<div class="pnl-title">Network Traffic</div>{traffic_bars_html(scores)}',
+            unsafe_allow_html=True,
+        )
+        # Bitstream
+        st.markdown(bitstream_html(), unsafe_allow_html=True)
+        # Radar Router table
+        st.markdown(
+            f'<div class="pnl-title" style="margin-top:0.5rem">Radar Router</div>'
+            f'{radar_table_html(transactions, results)}',
+            unsafe_allow_html=True,
+        )
+        # Continental Scanning radars
+        st.markdown(
+            '<div class="pnl-title" style="margin-top:0.5rem">Continental Scanning</div>',
+            unsafe_allow_html=True,
+        )
+        render_continental_radars(transactions)
+    with col_g:
+        st.markdown(
+            '<div style="font-family:Orbitron;font-size:0.5rem;letter-spacing:2px;'
+            'color:rgba(0,255,255,0.45);margin-bottom:0.2rem;text-align:center;">'
+            'GLOBAL TRANSACTION MAP · PLASMOSPHERE 3D · DRAG TO ROTATE</div>',
+            unsafe_allow_html=True,
+        )
+        render_plasma_globe(transactions, results, threshold, highlight_idx=sel_idx, height=500)
+        scan_col1, scan_col2 = st.columns([1, 3])
+        with scan_col1:
+            launch = st.button("▶ SCAN")
+        with scan_col2:
+            prog_ph = st.empty()
 
-    with c3:
-        st.markdown(f"""
-        <div class="metric-card">
-            <div class="metric-label">✅ Normales</div>
-            <div class="metric-value metric-safe">{n_safe}</div>
-        </div>
-        """, unsafe_allow_html=True)
+        if launch:
+            # Réinitialiser les résultats affichés
+            st.session_state["scan_done"] = False
+            st.session_state["scan_results"] = []
 
-    with c4:
-        color = score_color(avg_score)
-        st.markdown(f"""
-        <div class="metric-card">
-            <div class="metric-label">Score moyen</div>
-            <div class="metric-value" style="color:{color};">{avg_score:.2f}</div>
-            <div style="color:#64748b;font-size:0.8rem;">Max : {max_score:.2f}</div>
-        </div>
-        """, unsafe_allow_html=True)
+            globe_ph = st.empty()
+            prog = st.empty()
 
-    st.markdown('<div class="styled-hr"></div>', unsafe_allow_html=True)
-
-    # ── Onglets ───────────────────────────────────────────────────────────────
-    tab1, tab2, tab3, tab4 = st.tabs([
-        "📋 Transactions", "📈 Graphiques", "🗺️ Géographie", "🔍 Détail"
-    ])
-
-    # ── TAB 1 : Tableau ───────────────────────────────────────────────────────
-    with tab1:
-        st.markdown('<div class="section-title">📋 Résultats de l\'analyse</div>',
-                    unsafe_allow_html=True)
-
-        # Filtres actifs
-        display_df = df_results.copy()
-        if show_only_suspicious:
-            display_df = display_df[display_df["is_suspicious"]]
-
-        if display_df.empty:
-            st.info("Aucune transaction suspecte avec les filtres actuels.")
-        else:
-            # Enrichir avec le merchant et amount si disponibles
-            if "merchant" in df.columns:
-                display_df = display_df.merge(
-                    df[["transaction_id", "amount", "merchant", "country", "user_id"]].drop_duplicates("transaction_id"),
-                    on="transaction_id", how="left"
+            for i, (tx, res) in enumerate(zip(transactions, results)):
+                with globe_ph:
+                    render_plasma_globe(transactions, results, threshold,
+                                        highlight_idx=i, height=500)
+                prog.progress(
+                    (i + 1) / len(transactions),
+                    text=f"SCANNING {i+1}/{len(transactions)} — {tx.get('transaction_id','')} · {score_label(res['fraud_score'])}",
                 )
+                # Accumuler les résultats au fur et à mesure
+                st.session_state.setdefault("scan_results", []).append((tx, res))
+                time.sleep(sim_speed)
 
-            # Affichage par lignes HTML
-            for _, row in display_df.iterrows():
-                score = row.get("fraud_score", 0)
-                tid = row.get("transaction_id", "—")
-                is_susp = row.get("is_suspicious", False)
-                reason = row.get("reason", "")
-                merchant = row.get("merchant", "—")
-                amount = row.get("amount", "—")
-                country = row.get("country", "—")
-                uid = row.get("user_id", "—")
+            prog.empty()
+            st.session_state["scan_done"] = True
+            st.session_state["sel_idx"] = top_threat_idx
+            st.rerun()
+    with col_r:
+        tx_ids = [t.get("transaction_id", f"T{i}") for i, t in enumerate(transactions)]
+        picked = st.selectbox("LOCK TARGET", range(len(tx_ids)),
+                              format_func=lambda i: tx_ids[i],
+                              index=sel_idx, label_visibility="collapsed")
+        st.session_state["sel_idx"] = picked
+        st.markdown(target_panels_html(transactions[picked], results[picked]), unsafe_allow_html=True)
 
-                if is_susp:
-                    css_class = "fraud-alert"
-                    title_style = "fraud-alert-title"
-                else:
-                    css_class = "normal-tx"
-                    title_style = "fraud-alert-title"
-                    if not is_susp:
-                        title_style = ""
+    # ── BOTTOM BAR ────────────────────────────────────────────────────────
+    st.markdown('<div class="hud-bottom">', unsafe_allow_html=True)
+    bc1, bc2, bc3 = st.columns([1.4, 1, 0.6])
+    with bc1:
+        st.markdown(
+            f'<div class="bottom-panel">{flight_track_html(top_tx, top_res)}</div>',
+            unsafe_allow_html=True,
+        )
+    with bc2:
+        st.markdown(
+            f'<div class="bottom-panel">'
+            f'<div class="pnl-title">Signal Transmission</div>'
+            f'{waveform_html()}'
+            f'<div style="font-size:0.5rem;color:rgba(0,255,255,0.35);margin-top:0.3rem;">'
+            f'FREQ 2.4GHz · BANDWIDTH 480Mbps · ENCRYPTION AES-256</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with bc3:
+        st.markdown(
+            f'<div class="bottom-panel">{satellite_svg()}</div>',
+            unsafe_allow_html=True,
+        )
+    st.markdown('</div>', unsafe_allow_html=True)
 
-                score_bar = f"""
-                <div style="background:#1e293b;border-radius:4px;height:6px;margin:0.4rem 0;overflow:hidden;">
-                    <div style="background:{score_color(score)};height:100%;width:{score*100:.0f}%;
-                                border-radius:4px;transition:width 0.5s;"></div>
-                </div>
-                """
-
-                reasons_html = format_reasons(reason)
-
-                st.markdown(f"""
-                <div class="{css_class}">
-                    <div style="display:flex;justify-content:space-between;align-items:flex-start;">
-                        <div>
-                            <span style="font-weight:700;font-size:0.95rem;color:{'#ef4444' if is_susp else '#10b981'};">
-                                {risk_emoji(score)} {tid}
-                            </span>
-                            <span style="color:#64748b;font-size:0.8rem;margin-left:0.8rem;">
-                                👤 {uid} · 🏪 {merchant} · 🌍 {country} · 💰 {amount}
-                            </span>
-                        </div>
-                        <div>
-                            <span class="score-badge {score_class(score)}">{score:.2%} — {score_label(score)}</span>
-                        </div>
-                    </div>
-                    {score_bar}
-                    <div style="margin-top:0.3rem;">{reasons_html}</div>
-                </div>
-                """, unsafe_allow_html=True)
-
-        # Export CSV
-        st.markdown('<div class="styled-hr"></div>', unsafe_allow_html=True)
-        csv_export = df_results.to_csv(index=False).encode("utf-8")
-        st.download_button(
-            label="⬇️ Télécharger les résultats (CSV)",
-            data=csv_export,
-            file_name="fraud_results.csv",
-            mime="text/csv",
+    # ── RÉSULTATS POST-SCAN ───────────────────────────────────────────────
+    if st.session_state.get("scan_done") and st.session_state.get("scan_results"):
+        _render_scan_results(
+            st.session_state["scan_results"],
+            threshold,
         )
 
-        # Export JSON
-        json_export = json.dumps(results, ensure_ascii=False, indent=2).encode("utf-8")
-        st.download_button(
-            label="⬇️ Télécharger les résultats (JSON)",
-            data=json_export,
-            file_name="fraud_results.json",
-            mime="application/json",
-        )
+    # Export discret
+    with st.expander("◈ DATA EXPORT"):
+        df_out = pd.DataFrame(results)
+        e1, e2 = st.columns(2)
+        with e1:
+            st.download_button("EXPORT CSV", df_out.to_csv(index=False).encode("utf-8"),
+                               "global_track_report.csv", "text/csv")
+        with e2:
+            st.download_button("EXPORT JSON",
+                               json.dumps(results, ensure_ascii=False, indent=2).encode("utf-8"),
+                               "global_track_report.json", "application/json")
+        st.dataframe(df_out, width="stretch", hide_index=True)
 
-    # ── TAB 2 : Graphiques ────────────────────────────────────────────────────
-    with tab2:
-        col_a, col_b = st.columns(2)
-
-        with col_a:
-            st.markdown('<div class="section-title">Distribution des scores</div>',
-                        unsafe_allow_html=True)
-            scores = [r["fraud_score"] for r in results]
-            fig_hist = go.Figure()
-            fig_hist.add_trace(go.Histogram(
-                x=scores,
-                nbinsx=20,
-                marker=dict(
-                    color=[score_color(s) for s in sorted(scores)],
-                    line=dict(color="rgba(0,0,0,0.3)", width=0.5),
-                ),
-                opacity=0.85,
-            ))
-            fig_hist.add_vline(
-                x=threshold, line_dash="dash",
-                line_color="#6366f1", line_width=2,
-                annotation_text=f"Seuil ({threshold:.0%})",
-                annotation_font_color="#818cf8",
-            )
-            fig_hist.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(15,23,42,0.6)",
-                font=dict(family="Inter", color="#94a3b8"),
-                xaxis=dict(title="Score de fraude", gridcolor="rgba(255,255,255,0.05)"),
-                yaxis=dict(title="Nombre", gridcolor="rgba(255,255,255,0.05)"),
-                showlegend=False,
-                height=300,
-                margin=dict(l=10, r=10, t=10, b=10),
-            )
-            st.plotly_chart(fig_hist, use_container_width=True)
-
-        with col_b:
-            st.markdown('<div class="section-title">Répartition par niveau de risque</div>',
-                        unsafe_allow_html=True)
-            risk_levels = {
-                "🟢 Normal (< 35%)": sum(1 for s in scores if s < 0.35),
-                "🟡 Modéré (35–65%)": sum(1 for s in scores if 0.35 <= s < 0.65),
-                "🔴 Suspect (≥ 65%)": sum(1 for s in scores if s >= 0.65),
-            }
-            fig_pie = go.Figure(go.Pie(
-                labels=list(risk_levels.keys()),
-                values=list(risk_levels.values()),
-                hole=0.55,
-                marker=dict(colors=["#10b981", "#f59e0b", "#ef4444"],
-                            line=dict(color="#0f172a", width=2)),
-                textfont=dict(family="Inter", size=12),
-            ))
-            fig_pie.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)",
-                font=dict(family="Inter", color="#94a3b8"),
-                showlegend=True,
-                legend=dict(font=dict(color="#94a3b8")),
-                height=300,
-                margin=dict(l=10, r=10, t=10, b=10),
-                annotations=[dict(
-                    text=f"<b>{total}</b><br>total",
-                    x=0.5, y=0.5, font_size=14,
-                    font_color="#a5b4fc", showarrow=False
-                )],
-            )
-            st.plotly_chart(fig_pie, use_container_width=True)
-
-        # Scatter montant vs score
-        if "amount_num" in df.columns:
-            st.markdown('<div class="section-title">Montant vs Score de fraude</div>',
-                        unsafe_allow_html=True)
-            scatter_df = df.dropna(subset=["amount_num", "fraud_score"])
-            if not scatter_df.empty:
-                scatter_df["Risque"] = scatter_df["fraud_score"].apply(score_label)
-                scatter_df["color"] = scatter_df["fraud_score"].apply(score_color)
-                merchant_col = "merchant" if "merchant" in scatter_df.columns else None
-                hover_data = ["transaction_id", "user_id"]
-                if merchant_col:
-                    hover_data.append(merchant_col)
-
-                fig_scatter = px.scatter(
-                    scatter_df,
-                    x="amount_num",
-                    y="fraud_score",
-                    color="Risque",
-                    color_discrete_map={
-                        "✅ Sûre": "#10b981",
-                        "⚠️ Modérée": "#f59e0b",
-                        "🚨 Suspecte": "#ef4444",
-                    },
-                    hover_data=hover_data,
-                    labels={"amount_num": "Montant", "fraud_score": "Score de fraude"},
-                    size_max=12,
-                )
-                fig_scatter.add_hline(
-                    y=threshold, line_dash="dash",
-                    line_color="#6366f1", line_width=1.5,
-                )
-                fig_scatter.update_traces(marker=dict(size=9, opacity=0.8))
-                fig_scatter.update_layout(
-                    paper_bgcolor="rgba(0,0,0,0)",
-                    plot_bgcolor="rgba(15,23,42,0.6)",
-                    font=dict(family="Inter", color="#94a3b8"),
-                    xaxis=dict(gridcolor="rgba(255,255,255,0.05)"),
-                    yaxis=dict(gridcolor="rgba(255,255,255,0.05)", range=[0, 1]),
-                    height=320,
-                    margin=dict(l=10, r=10, t=10, b=10),
-                    legend=dict(font=dict(color="#94a3b8")),
-                )
-                st.plotly_chart(fig_scatter, use_container_width=True)
-
-        # Top raisons
-        st.markdown('<div class="section-title">Top raisons de suspicion</div>',
-                    unsafe_allow_html=True)
-        from collections import Counter
-        reason_counter: Counter = Counter()
-        for r in results:
-            if r.get("reason") and r["reason"] != "aucune anomalie détectée":
-                for part in r["reason"].split(";"):
-                    part = part.strip()
-                    # Généraliser les raisons
-                    if "montant" in part.lower() and ("×" in part or "supérieur" in part):
-                        reason_counter["Montant anormal vs historique"] += 1
-                    elif "impossible" in part.lower():
-                        reason_counter["Déplacement géographique impossible"] += 1
-                    elif "rapide" in part.lower():
-                        reason_counter["Déplacement géographique rapide"] += 1
-                    elif "dupliqué" in part.lower():
-                        reason_counter["Transaction dupliquée"] += 1
-                    elif "négatif" in part.lower() or "nul" in part.lower():
-                        reason_counter["Montant invalide (négatif/nul)"] += 1
-                    elif "manquant" in part.lower() and "montant" in part.lower():
-                        reason_counter["Montant manquant"] += 1
-                    elif "fréquence" in part.lower() or "transactions en" in part.lower():
-                        reason_counter["Fréquence suspecte"] += 1
-                    elif "risque élevé" in part.lower():
-                        reason_counter["Pays à risque élevé"] += 1
-                    elif "sans carte" in part.lower():
-                        reason_counter["Carte absente + montant élevé"] += 1
-                    elif "utilisateur manquant" in part.lower():
-                        reason_counter["Utilisateur manquant"] += 1
-                    elif "horodatage" in part.lower():
-                        reason_counter["Horodatage manquant"] += 1
-                    else:
-                        short = part[:50] + ("…" if len(part) > 50 else "")
-                        reason_counter[short] += 1
-
-        if reason_counter:
-            top_reasons = reason_counter.most_common(10)
-            r_labels = [x[0] for x in top_reasons][::-1]
-            r_values = [x[1] for x in top_reasons][::-1]
-
-            fig_bar = go.Figure(go.Bar(
-                x=r_values,
-                y=r_labels,
-                orientation="h",
-                marker=dict(
-                    color=r_values,
-                    colorscale=[[0, "#6366f1"], [0.5, "#f59e0b"], [1, "#ef4444"]],
-                    line=dict(color="rgba(0,0,0,0.2)", width=0.5),
-                ),
-                text=r_values,
-                textposition="outside",
-                textfont=dict(color="#94a3b8"),
-            ))
-            fig_bar.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(15,23,42,0.6)",
-                font=dict(family="Inter", color="#94a3b8"),
-                xaxis=dict(title="Occurrences", gridcolor="rgba(255,255,255,0.05)"),
-                yaxis=dict(gridcolor="rgba(255,255,255,0.05)"),
-                height=max(250, len(r_labels) * 36),
-                margin=dict(l=10, r=40, t=10, b=10),
-            )
-            st.plotly_chart(fig_bar, use_container_width=True)
-
-    # ── TAB 3 : Géographie ────────────────────────────────────────────────────
-    with tab3:
-        st.markdown('<div class="section-title">🗺️ Répartition géographique des transactions</div>',
-                    unsafe_allow_html=True)
-
-        if "country" in df.columns:
-            geo_df = df.copy()
-            geo_df["fraud_score"] = pd.to_numeric(geo_df["fraud_score"], errors="coerce")
-            geo_df["country"] = geo_df["country"].astype(str).str.upper()
-
-            # Agrégat par pays
-            geo_agg = geo_df.groupby("country").agg(
-                n_transactions=("transaction_id", "count"),
-                avg_score=("fraud_score", "mean"),
-                n_suspicious=("is_suspicious", "sum"),
-            ).reset_index()
-            geo_agg["avg_score"] = geo_agg["avg_score"].fillna(0)
-
-            col_map1, col_map2 = st.columns(2)
-
-            with col_map1:
-                st.markdown("**Volume de transactions par pays**")
-                fig_map1 = px.choropleth(
-                    geo_agg,
-                    locations="country",
-                    locationmode="ISO-3166-1-alpha-2" if False else "ISO-3166-1-alpha-2",
-                    color="n_transactions",
-                    color_continuous_scale=["#1e293b", "#6366f1", "#a5b4fc"],
-                    hover_data={"n_transactions": True, "avg_score": ":.2f"},
-                    labels={"n_transactions": "Transactions", "avg_score": "Score moyen"},
-                )
-                fig_map1.update_geos(
-                    showcoastlines=True, coastlinecolor="rgba(255,255,255,0.1)",
-                    showland=True, landcolor="#1e293b",
-                    showocean=True, oceancolor="#0a0e1a",
-                    showframe=False,
-                    bgcolor="rgba(0,0,0,0)",
-                )
-                fig_map1.update_layout(
-                    paper_bgcolor="rgba(0,0,0,0)",
-                    geo_bgcolor="rgba(0,0,0,0)",
-                    font=dict(family="Inter", color="#94a3b8"),
-                    coloraxis_colorbar=dict(
-                        tickfont=dict(color="#94a3b8"),
-                        title=dict(font=dict(color="#94a3b8")),
-                    ),
-                    height=320,
-                    margin=dict(l=0, r=0, t=0, b=0),
-                )
-                st.plotly_chart(fig_map1, use_container_width=True)
-
-            with col_map2:
-                st.markdown("**Score de fraude moyen par pays**")
-                fig_map2 = px.choropleth(
-                    geo_agg,
-                    locations="country",
-                    color="avg_score",
-                    color_continuous_scale=["#10b981", "#f59e0b", "#ef4444"],
-                    range_color=[0, 1],
-                    hover_data={"avg_score": ":.2f", "n_suspicious": True},
-                    labels={"avg_score": "Score moyen", "n_suspicious": "Suspectes"},
-                )
-                fig_map2.update_geos(
-                    showcoastlines=True, coastlinecolor="rgba(255,255,255,0.1)",
-                    showland=True, landcolor="#1e293b",
-                    showocean=True, oceancolor="#0a0e1a",
-                    showframe=False,
-                    bgcolor="rgba(0,0,0,0)",
-                )
-                fig_map2.update_layout(
-                    paper_bgcolor="rgba(0,0,0,0)",
-                    geo_bgcolor="rgba(0,0,0,0)",
-                    font=dict(family="Inter", color="#94a3b8"),
-                    coloraxis_colorbar=dict(
-                        tickfont=dict(color="#94a3b8"),
-                        title=dict(font=dict(color="#94a3b8")),
-                    ),
-                    height=320,
-                    margin=dict(l=0, r=0, t=0, b=0),
-                )
-                st.plotly_chart(fig_map2, use_container_width=True)
-
-            # Tableau par pays
-            st.markdown('<div class="section-title">Détail par pays</div>',
-                        unsafe_allow_html=True)
-            geo_agg_display = geo_agg.sort_values("avg_score", ascending=False).copy()
-            geo_agg_display["Risque"] = geo_agg_display["avg_score"].apply(score_label)
-            geo_agg_display.columns = ["Pays", "Transactions", "Score moyen", "Suspectes", "Risque"]
-            geo_agg_display["Score moyen"] = geo_agg_display["Score moyen"].round(3)
-            st.dataframe(
-                geo_agg_display,
-                use_container_width=True,
-                hide_index=True,
-            )
-        else:
-            st.info("Pas de colonne 'country' dans les données.")
-
-    # ── TAB 4 : Détail ────────────────────────────────────────────────────────
-    with tab4:
-        st.markdown('<div class="section-title">🔍 Analyser une transaction spécifique</div>',
-                    unsafe_allow_html=True)
-
-        # Sélecteur de transaction
-        tx_ids = [r["transaction_id"] for r in results if r["transaction_id"]]
-        if not tx_ids:
-            st.info("Aucune transaction avec identifiant.")
-        else:
-            selected_id = st.selectbox(
-                "Choisir une transaction :",
-                options=tx_ids,
-                format_func=lambda x: f"{risk_emoji(_result_for(results, x)['fraud_score'] if _result_for(results, x) else 0)}  {x}",
-            )
-
-            # Trouver le résultat et les données sources
-            sel_result = _result_for(results, selected_id)
-            sel_tx_rows = df[df["transaction_id"] == selected_id]
-            sel_tx = sel_tx_rows.iloc[0].to_dict() if not sel_tx_rows.empty else {}
-
-            if sel_result:
-                score = sel_result["fraud_score"]
-                is_susp = sel_result["is_suspicious"]
-                reason = sel_result["reason"]
-
-                col_gauge, col_info = st.columns([1, 2])
-
-                with col_gauge:
-                    st.plotly_chart(build_gauge(score), use_container_width=True)
-                    color = score_color(score)
-                    st.markdown(f"""
-                    <div style="text-align:center;">
-                        <div style="font-size:1.4rem;font-weight:700;color:{color};">
-                            {score_label(score)}
-                        </div>
-                        <div style="color:#64748b;font-size:0.85rem;margin-top:0.3rem;">
-                            Score de fraude : <strong style="color:{color};">{score:.2%}</strong>
-                        </div>
-                    </div>
-                    """, unsafe_allow_html=True)
-
-                with col_info:
-                    st.markdown("**📋 Données de la transaction**")
-                    fields = [
-                        ("🆔 Transaction ID", sel_tx.get("transaction_id", "—")),
-                        ("👤 Utilisateur", sel_tx.get("user_id", "—")),
-                        ("💰 Montant", f"{sel_tx.get('amount', '—')} {sel_tx.get('currency', '')}"),
-                        ("🏪 Commerçant", sel_tx.get("merchant", "—")),
-                        ("🌍 Pays", sel_tx.get("country", "—")),
-                        ("🕐 Horodatage", sel_tx.get("timestamp", "—")),
-                        ("💳 Carte présente", str(sel_tx.get("card_present", "—"))),
-                    ]
-                    for label, value in fields:
-                        st.markdown(f"""
-                        <div style="display:flex;justify-content:space-between;
-                                    padding:0.4rem 0;border-bottom:1px solid rgba(255,255,255,0.05);">
-                            <span style="color:#64748b;font-size:0.85rem;">{label}</span>
-                            <span style="color:#e2e8f0;font-size:0.85rem;font-weight:500;">{value}</span>
-                        </div>
-                        """, unsafe_allow_html=True)
-
-                # Explication des raisons
-                st.markdown('<div class="styled-hr"></div>', unsafe_allow_html=True)
-                st.markdown("**🧠 Analyse détaillée**")
-
-                if reason == "aucune anomalie détectée":
-                    st.markdown("""
-                    <div class="normal-tx">
-                        ✅ <strong>Aucune anomalie détectée.</strong>
-                        Cette transaction présente toutes les caractéristiques d'une transaction légitime.
-                    </div>
-                    """, unsafe_allow_html=True)
-                else:
-                    st.markdown(f"""
-                    <div class="fraud-alert">
-                        <div class="fraud-alert-title">🚨 Signaux de fraude détectés</div>
-                        <div class="fraud-alert-reason" style="margin-top:0.5rem;">
-                    """, unsafe_allow_html=True)
-
-                    for i, part in enumerate(reason.split(";")):
-                        part = part.strip()
-                        if not part:
-                            continue
-                        # Explication humaine
-                        human_explanation = {
-                            "montant négatif": "Un montant négatif est physiquement impossible pour un paiement. Il indique probablement une fraude ou une erreur de saisie.",
-                            "montant nul": "Un montant de zéro ne correspond à aucune transaction réelle.",
-                            "montant manquant": "Le montant est absent, ce qui rend la transaction irrecevable.",
-                            "dupliqué": "Cet identifiant de transaction a déjà été vu. Les doublons indiquent souvent une tentative de rejeu de transaction.",
-                            "impossible": "La distance entre les deux pays et le temps écoulé rendent ce déplacement physiquement impossible (vitesse supérieure à un avion).",
-                            "très rapide": "Le déplacement entre ces deux pays en si peu de temps est très suspect.",
-                            "risque élevé": "Ce pays est classé à risque élevé selon les réglementations anti-blanchiment et les sanctions internationales.",
-                            "sans carte": "Une transaction à distance sans carte physique est plus vulnérable à la fraude.",
-                            "fréquence": "Un grand nombre de transactions sur une courte période peut indiquer une utilisation frauduleuse d'une carte volée.",
-                            "supérieur à la moyenne": "Ce montant est bien au-dessus des habitudes de ce client, ce qui est anormal.",
-                        }.get(next((k for k in ["montant négatif", "montant nul", "montant manquant",
-                                                 "dupliqué", "impossible", "très rapide", "risque élevé",
-                                                 "sans carte", "fréquence", "supérieur à la moyenne"]
-                                    if k in part.lower()), ""), "")
-
-                        st.markdown(f"""
-                        <div style="margin:0.4rem 0; padding:0.5rem 0.8rem;
-                                    background:rgba(239,68,68,0.08);border-radius:6px;
-                                    border-left:3px solid #ef4444;">
-                            <div style="font-weight:600;color:#fca5a5;font-size:0.9rem;">
-                                {i+1}. {part}
-                            </div>
-                            {f'<div style="color:#94a3b8;font-size:0.8rem;margin-top:0.2rem;">💡 {human_explanation}</div>' if human_explanation else ''}
-                        </div>
-                        """, unsafe_allow_html=True)
-
-                    st.markdown("</div></div>", unsafe_allow_html=True)
-
-                # Historique utilisateur
-                uid = sel_tx.get("user_id", "")
-                if uid:
-                    st.markdown('<div class="styled-hr"></div>', unsafe_allow_html=True)
-                    st.markdown(f"**📊 Historique de l'utilisateur `{uid}`**")
-                    user_df = df[df["user_id"] == uid].copy()
-                    if "amount_num" in user_df.columns and len(user_df) > 1:
-                        user_df_sorted = user_df.sort_values("timestamp") if "timestamp" in user_df else user_df
-                        fig_hist_user = go.Figure()
-                        colors_u = [score_color(s) for s in user_df_sorted["fraud_score"]]
-                        fig_hist_user.add_trace(go.Bar(
-                            x=user_df_sorted["transaction_id"].astype(str),
-                            y=user_df_sorted["amount_num"],
-                            marker=dict(color=colors_u, opacity=0.8),
-                            text=[f"{s:.0%}" for s in user_df_sorted["fraud_score"]],
-                            textposition="outside",
-                        ))
-                        fig_hist_user.update_layout(
-                            paper_bgcolor="rgba(0,0,0,0)",
-                            plot_bgcolor="rgba(15,23,42,0.6)",
-                            font=dict(family="Inter", color="#94a3b8"),
-                            xaxis=dict(title="Transaction", gridcolor="rgba(255,255,255,0.05)"),
-                            yaxis=dict(title="Montant", gridcolor="rgba(255,255,255,0.05)"),
-                            height=220,
-                            margin=dict(l=10, r=10, t=10, b=10),
-                            showlegend=False,
-                        )
-                        st.plotly_chart(fig_hist_user, use_container_width=True)
-                    elif len(user_df) == 1:
-                        st.info("Aucun historique précédent pour cet utilisateur.")
-
-
-# ---------------------------------------------------------------------------
-# Point d'entrée
-# ---------------------------------------------------------------------------
 
 render_interface()
